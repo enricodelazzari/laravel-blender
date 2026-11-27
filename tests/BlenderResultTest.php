@@ -22,6 +22,18 @@ it('parses the saved files', function () {
     ]);
 });
 
+it('parses the saved files from the Blender 5 logger, on stderr too', function () {
+    Process::fake(['*' => Process::result(
+        output: "12:00:01.123  render           | Saved: '/renders/frame_0001.png'",
+        errorOutput: '12:00:02.456  image            | Saved: "/renders/frame_0002.png"',
+    )]);
+
+    expect(Blender::render('scene.blend')->run()->savedFiles())->toBe([
+        '/renders/frame_0001.png',
+        '/renders/frame_0002.png',
+    ]);
+});
+
 it('decodes the json payload', function () {
     Process::fake(['*' => Process::result(output: "Blender 4.2\n@@LARAVEL_BLENDER_JSON@@{\"a\":1}\n@@LARAVEL_BLENDER_JSON@@{\"objects\":[{\"name\":\"Cube\"}]}\nBlender quit")]);
 
