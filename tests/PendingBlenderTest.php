@@ -6,6 +6,7 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
+use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Facades\Blender;
 use Maize\Blender\PendingBlender;
 
@@ -109,6 +110,7 @@ it('runs the process with timeout, environment and working directory', function 
             && $process->timeout === 30
             && $process->environment['OCIO'] === '/config.ocio'
             && is_dir($process->environment['LARAVEL_BLENDER_SCRIPTS'])
+            && $process->environment['PWD'] === '/projects'
             && $process->path === '/projects';
     });
 });
@@ -135,4 +137,70 @@ it('is macroable and conditionable', function () {
     $command = Blender::make()->when(true, fn ($blender) => $blender->preview())->toArray();
 
     expect($command)->toContain('JPEG', 'BLENDER_WORKBENCH');
+});
+
+it('never lets the opened file be read as a blender option', function (string $file, string $expected) {
+    $command = Blender::open($file)->toArray();
+
+    expect($command[4])->toBe($expected)
+        ->and($command)->toHaveCount(5);
+})->with([
+    'short option' => ['-y', '.'.DIRECTORY_SEPARATOR.'-y'],
+    'long option' => ['--python-expr', '.'.DIRECTORY_SEPARATOR.'--python-expr'],
+    'relative file' => ['-x.blend', '.'.DIRECTORY_SEPARATOR.'-x.blend'],
+    'absolute file' => ['/uploads/-x.blend', '/uploads/-x.blend'],
+    'regular relative file' => ['scenes/a.blend', 'scenes/a.blend'],
+]);
+
+it('keeps option values right after their option', function () {
+    $command = Blender::open('-a.blend')
+        ->scene('-Scene')
+        ->engine('-E')
+        ->output('-out/frame_#')
+        ->format('-png')
+        ->python('-setup.py')
+        ->pythonExpression('-1')
+        ->frame(-1)
+        ->toArray();
+
+    expect(array_slice($command, 4))->toBe([
+        '.'.DIRECTORY_SEPARATOR.'-a.blend',
+        '--scene', '-Scene',
+        '--engine', '-E',
+        '--render-output', '-out/frame_#',
+        '--render-format', '-PNG',
+        '--python-exit-code', '1',
+        '--python', '-setup.py',
+        '--python-expr', '-1',
+        '--render-frame', '-1',
+    ]);
+});
+
+it('can emit script arguments inline', function () {
+    $command = Blender::make()
+        ->withArguments(['--output' => '-model.glb', '--flag' => true, '--empty' => null, 'positional'], inline: true)
+        ->toArray();
+
+    expect(array_slice($command, array_search('--', $command, true)))->toBe([
+        '--', '--output=-model.glb', '--flag=true', '--empty', 'positional',
+    ]);
+});
+
+it('rejects arguments containing NUL bytes', function (Closure $callback) {
+    $callback(Blender::make());
+})->with([
+    'file' => [fn (PendingBlender $blender) => $blender->open("scene.blend\0.py")],
+    'python script' => [fn (PendingBlender $blender) => $blender->python("setup\0.py")],
+    'output' => [fn (PendingBlender $blender) => $blender->output("/renders/\0frame")],
+    'scene' => [fn (PendingBlender $blender) => $blender->scene("Scene\0")->toArray()],
+    'script argument' => [fn (PendingBlender $blender) => $blender->withArguments(['--name' => "a\0b"])->toArray()],
+    'raw option' => [fn (PendingBlender $blender) => $blender->withOptions("--\0")->toArray()],
+])->throws(InvalidArgument::class, 'contains a NUL byte');
+
+it('does not run the process when an argument contains a NUL byte', function () {
+    Process::fake();
+
+    expect(fn () => Blender::make()->scene("Scene\0")->run())->toThrow(InvalidArgument::class);
+
+    Process::assertNothingRan();
 });

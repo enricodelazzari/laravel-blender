@@ -205,7 +205,10 @@ $result = Blender::script(resource_path('blender/thumbnail.py'), [
 Blender::python('import bpy; print(len(bpy.data.objects))')->run();
 ```
 
-Arguments are passed after `--` and are available in `sys.argv`. To send structured data back to PHP,
+Arguments are passed after `--` and are available in `sys.argv`. Named arguments are emitted as two
+separate values (`--output /path`): if your script uses `argparse` and a value may start with a dash
+(e.g. an uploaded file named `-chair.png`), emit them as `--output=/path` instead with
+`->withArguments([...], inline: true)`, as the bundled scripts do. To send structured data back to PHP,
 print a JSON payload prefixed by `@@LARAVEL_BLENDER_JSON@@`, or use the helper module shipped with the package:
 
 ```python
@@ -372,6 +375,10 @@ Both `Blender` and the pending invocation are macroable.
 - Scripts embedded in `.blend` files are **not** executed (`--disable-autoexec`) unless you enable
   `allow_autoexec`. Keep it disabled when processing files uploaded by users.
 - Never build Python code by concatenating user input: pass values as script arguments instead.
+- Paths and values are never interpreted as Blender options: the opened file is passed as `./-file.blend`
+  when its name starts with a dash, every other value directly follows its option, the bundled scripts
+  receive `--name=value` arguments, and values containing NUL bytes are rejected with an `InvalidArgument`
+  exception before Blender is started. Options added with `withOptions()` are passed as they are.
 - Blender can be resource hungry: prefer running it on dedicated queue workers, with a timeout.
 
 ## Testing
