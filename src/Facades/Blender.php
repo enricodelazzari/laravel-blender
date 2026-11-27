@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender\Facades;
 
 use Illuminate\Support\Facades\Facade;
@@ -20,8 +22,9 @@ use Illuminate\Support\Facades\Facade;
  *
  * @see \Maize\Blender\Blender
  */
-class Blender extends Facade
+final class Blender extends Facade
 {
+    #[\Override]
     protected static function getFacadeAccessor(): string
     {
         return \Maize\Blender\Blender::class;

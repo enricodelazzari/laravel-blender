@@ -1,10 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender;
 
 use Illuminate\Support\Traits\Macroable;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\UnsupportedFormat;
+use Throwable;
 
 class Blender
 {
@@ -19,15 +22,15 @@ class Blender
      *
      * @var array<int, string>
      */
-    public const IMPORT_FORMATS = ['blend', 'obj', 'fbx', 'glb', 'gltf', 'stl', 'ply', 'usd', 'usda', 'usdc', 'usdz', 'abc', 'dae', 'x3d', 'wrl'];
+    public const array IMPORT_FORMATS = ['blend', 'obj', 'fbx', 'glb', 'gltf', 'stl', 'ply', 'usd', 'usda', 'usdc', 'usdz', 'abc', 'dae', 'x3d', 'wrl'];
 
     /** @var array<int, string> */
-    public const EXPORT_FORMATS = ['blend', 'obj', 'fbx', 'glb', 'gltf', 'stl', 'ply', 'usd', 'usda', 'usdc', 'usdz', 'abc', 'dae', 'x3d'];
+    public const array EXPORT_FORMATS = ['blend', 'obj', 'fbx', 'glb', 'gltf', 'stl', 'ply', 'usd', 'usda', 'usdc', 'usdz', 'abc', 'dae', 'x3d'];
 
     /**
      * @param  array<string, mixed>  $config
      */
-    public function __construct(protected array $config = []) {}
+    public function __construct(protected readonly array $config = []) {}
 
     /**
      * Start a new Blender invocation, without opening any file.
@@ -181,7 +184,7 @@ class Blender
             $this->version();
 
             return true;
-        } catch (\Throwable) {
+        } catch (Throwable) {
             return false;
         }
     }

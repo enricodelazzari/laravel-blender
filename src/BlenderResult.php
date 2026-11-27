@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender;
 
 use Illuminate\Contracts\Process\ProcessResult;
@@ -8,13 +10,13 @@ use JsonException;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\BlenderProcessFailed;
 
-class BlenderResult
+final class BlenderResult
 {
     /**
      * Marker printed by the bundled Python scripts (and by your own scripts,
      * via the `laravel_blender_output()` helper) to return structured data.
      */
-    public const JSON_MARKER = '@@LARAVEL_BLENDER_JSON@@';
+    public const string JSON_MARKER = '@@LARAVEL_BLENDER_JSON@@';
 
     /**
      * Blender messages that mean the job did not do what was requested,
@@ -22,13 +24,13 @@ class BlenderResult
      *
      * @var array<int, string>
      */
-    protected const FATAL_MESSAGES = [
+    private const array FATAL_MESSAGES = [
         'Error: Cannot read file',
         'Error: File format is not supported',
         'Error: Unable to open',
     ];
 
-    public function __construct(protected ProcessResult $result) {}
+    public function __construct(private readonly ProcessResult $result) {}
 
     public function process(): ProcessResult
     {
@@ -181,7 +183,7 @@ class BlenderResult
         return $key === null ? $data : data_get($data, $key, $default);
     }
 
-    protected function hasFatalMessages(): bool
+    private function hasFatalMessages(): bool
     {
         $output = $this->output().PHP_EOL.$this->errorOutput();
 
