@@ -155,6 +155,19 @@ final readonly class RecordedInvocation
         return $this->ranScript('inspect.py');
     }
 
+    public function isThumbnail(): bool
+    {
+        return $this->ranScript('thumbnail.py');
+    }
+
+    /**
+     * The exact output path of `renderStill()` (and thumbnails), if any.
+     */
+    public function stillPath(): ?string
+    {
+        return $this->pending instanceof FakePendingBlender ? $this->pending->stillPath() : null;
+    }
+
     /**
      * The file read by a conversion or inspection: the opened file for
      * .blend files, the `--input` argument otherwise.

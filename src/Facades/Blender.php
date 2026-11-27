@@ -34,6 +34,7 @@ use Maize\Blender\Testing\BlenderFake;
  * @method static void assertRendered(?string $file = null, ?\Closure $callback = null)
  * @method static void assertConverted(string $input, string $output)
  * @method static void assertInspected(string $file)
+ * @method static void assertThumbnailed(string $input, ?string $output = null)
  * @method static void assertScriptRan(string $path)
  *
  * @see \Maize\Blender\Blender

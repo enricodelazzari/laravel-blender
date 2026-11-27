@@ -395,6 +395,7 @@ Blender::fake([
 Blender::assertRendered('/scenes/shot.blend', fn (RecordedInvocation $render) => $render->frames() === ['1']);
 Blender::assertConverted('/in/model.fbx', '/out/model.glb');
 Blender::assertInspected('/scenes/shot.blend');
+Blender::assertThumbnailed('/models/chair.glb', '/thumbs/chair.png');
 Blender::assertScriptRan('thumbnail.py');
 Blender::assertRan(fn (RecordedInvocation $run) => $run->file() === '/scenes/shot.blend');
 Blender::assertRanTimes('/scenes/shot.blend', 2);
