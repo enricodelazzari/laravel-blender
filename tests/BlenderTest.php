@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Maize\Blender\Exceptions\BlenderException;
+use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Exceptions\UnsupportedFormat;
 use Maize\Blender\Facades\Blender;
 
@@ -37,10 +38,41 @@ it('converts other formats on an empty scene', function () {
         return in_array('--factory-startup', $command, true)
             && in_array(Blender::scriptsPath('convert.py'), $command, true)
             && array_slice($command, array_search('--', $command, true)) === [
-                '--', '--output', '/out/model.glb', '--export-options', '{"export_draco_mesh_compression_enable":true}', '--input', '/in/model.fbx',
+                '--', '--output=/out/model.glb', '--export-options={"export_draco_mesh_compression_enable":true}', '--input=/in/model.fbx',
             ];
     });
 });
+
+it('passes paths starting with a dash unambiguously', function () {
+    expect(Blender::conversion('-model.fbx', '-model.glb')->toArray())
+        ->toContain('--output=-model.glb', '--input=-model.fbx')
+        ->not->toContain('-model.fbx', '-model.glb');
+
+    $command = Blender::conversion('-scene.blend', '-scene.obj')->toArray();
+
+    expect($command)->toContain('.'.DIRECTORY_SEPARATOR.'-scene.blend', '--output=-scene.obj')
+        ->not->toContain('-scene.blend');
+});
+
+it('inspects other formats passing the path unambiguously', function () {
+    Process::fake(['*' => Process::result('@@LARAVEL_BLENDER_JSON@@{"scenes":[]}')]);
+
+    Blender::inspect('-model.fbx');
+
+    Process::assertRan(fn (PendingProcess $process) => array_slice($process->command, -2) === ['--', '--input=-model.fbx']);
+});
+
+it('rejects paths containing NUL bytes', function (Closure $callback) {
+    Process::fake();
+
+    $callback();
+
+    Process::assertNothingRan();
+})->with([
+    'conversion input' => [fn () => Blender::conversion("/in/model.fbx\0.sh", '/out/model.glb')],
+    'conversion output' => [fn () => Blender::conversion('/in/model.fbx', "/out/model\0.glb")],
+    'inspect' => [fn () => Blender::inspect("/in/scene\0.blend")],
+])->throws(InvalidArgument::class, 'contains a NUL byte');
 
 it('converts blend files by opening them', function () {
     Process::fake(['*' => Process::result('@@LARAVEL_BLENDER_JSON@@{"output":"/out/scene.obj"}')]);
