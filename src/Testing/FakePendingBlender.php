@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Maize\Blender\Testing;
+
+use Illuminate\Contracts\Process\InvokedProcess;
+use Maize\Blender\BlenderResult;
+use Maize\Blender\PendingBlender;
+
+/**
+ * A pending Blender invocation that never spawns a process: it is
+ * recorded and answered by the {@see BlenderFake} it belongs to.
+ */
+final class FakePendingBlender extends PendingBlender
+{
+    /**
+     * @param  array<string, mixed>  $config
+     */
+    public function __construct(array $config, private readonly BlenderFake $fake)
+    {
+        parent::__construct($config);
+    }
+
+    #[\Override]
+    public function run(?callable $output = null): BlenderResult
+    {
+        return $this->fake->handle($this, $output);
+    }
+
+    #[\Override]
+    public function start(?callable $output = null): InvokedProcess
+    {
+        return $this->fake->handleAsync($this, $output);
+    }
+
+    /**
+     * The main file this invocation opens, if any.
+     */
+    public function file(): ?string
+    {
+        return $this->file;
+    }
+}
