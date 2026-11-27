@@ -231,9 +231,7 @@ final class Workspace
                 fclose($target);
             }
         } finally {
-            if (is_resource($source)) {
-                fclose($source);
-            }
+            fclose($source);
         }
 
         return $localPath;
