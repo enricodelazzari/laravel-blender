@@ -13,6 +13,7 @@ use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
+use Maize\Blender\Exceptions\InvalidArgument;
 
 /**
  * Fluent builder for a single headless Blender invocation.
@@ -20,6 +21,10 @@ use Maize\Blender\Enums\OutputFormat;
  * Blender processes its command line arguments in order, so the builder
  * always emits them in a safe sequence: options, scene settings, Python
  * scripts, render actions and finally the script arguments after `--`.
+ *
+ * Values are never interpreted as Blender options: the opened file is
+ * emitted as `./-file.blend` when its path starts with a dash, every other
+ * value follows the option it belongs to, and NUL bytes are rejected.
  */
 class PendingBlender
 {
@@ -109,9 +114,16 @@ class PendingBlender
 
     /**
      * The .blend file (or any file Blender can open as main file) to load.
+     *
+     * Relative paths starting with a dash (e.g. `-scene.blend`) are prefixed
+     * with `./`, so Blender never reads them as command line options.
      */
     public function open(?string $file): static
     {
+        if ($file !== null) {
+            InvalidArgument::assertNoNullBytes($file, 'file path');
+        }
+
         $this->file = $file;
 
         return $this;
@@ -165,6 +177,8 @@ class PendingBlender
      */
     public function output(string $path): static
     {
+        InvalidArgument::assertNoNullBytes($path, 'output path');
+
         $this->output = $path;
 
         return $this;
@@ -211,6 +225,8 @@ class PendingBlender
      */
     public function python(string $path): static
     {
+        InvalidArgument::assertNoNullBytes($path, 'Python script path');
+
         $this->python[] = ['--python', $path];
 
         return $this;
@@ -402,20 +418,35 @@ class PendingBlender
     /**
      * Arguments passed to Python scripts after `--` (available in `sys.argv`).
      *
+     * By default `['--name' => 'value']` is emitted as two arguments (`--name value`).
+     * With `$inline` enabled it is emitted as a single `--name=value` argument,
+     * which `argparse` parses correctly even when the value starts with a dash
+     * (e.g. a user provided file named `-model.glb`).
+     *
      * @param  array<int|string, scalar|null>  $arguments
      */
-    public function withArguments(array $arguments): static
+    public function withArguments(array $arguments, bool $inline = false): static
     {
         foreach ($arguments as $key => $value) {
+            $value = match (true) {
+                $value === null => null,
+                is_bool($value) => $value ? 'true' : 'false',
+                default => (string) $value,
+            };
+
+            if (is_string($key) && $inline && $value !== null) {
+                $this->arguments[] = $key.'='.$value;
+
+                continue;
+            }
+
             if (is_string($key)) {
                 $this->arguments[] = $key;
             }
 
-            if ($value === null) {
-                continue;
+            if ($value !== null) {
+                $this->arguments[] = $value;
             }
-
-            $this->arguments[] = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
         }
 
         return $this;
@@ -495,7 +526,7 @@ class PendingBlender
         }
 
         if ($this->file !== null) {
-            $command[] = $this->file;
+            $command[] = self::positionalPath($this->file);
         }
 
         if ($this->scene !== null) {
@@ -537,6 +568,10 @@ class PendingBlender
 
         if ($this->arguments !== []) {
             array_push($command, '--', ...$this->arguments);
+        }
+
+        foreach ($command as $argument) {
+            InvalidArgument::assertNoNullBytes($argument);
         }
 
         return $command;
@@ -586,6 +621,15 @@ class PendingBlender
     }
 
     /**
+     * Make sure a path passed as positional argument is never read as an option:
+     * `-scene.blend` becomes `./-scene.blend` (absolute paths never start with a dash).
+     */
+    protected static function positionalPath(string $path): string
+    {
+        return str_starts_with($path, '-') ? '.'.DIRECTORY_SEPARATOR.$path : $path;
+    }
+
+    /**
      * The full command line, escaped for a shell.
      */
     #[\NoDiscard]
@@ -627,8 +671,13 @@ class PendingBlender
 
     public function pendingProcess(): PendingProcess
     {
+        // Blender resolves relative file paths against $PWD rather than the actual
+        // working directory, so keep it in sync with the directory the process runs in.
+        $workingDirectory = $this->workingDirectory ?? getcwd();
+
         $process = Process::env([
             'LARAVEL_BLENDER_SCRIPTS' => dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts',
+            ...($workingDirectory !== false ? ['PWD' => $workingDirectory] : []),
             ...$this->environment,
         ]);
 

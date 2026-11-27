@@ -64,6 +64,38 @@ it('reports missing files', function () {
     expect(Blender::open($this->directory.'/missing.blend')->run()->failed())->toBeTrue();
 });
 
+it('opens files whose name looks like a blender option', function (string $name) {
+    copy($this->directory.'/cube.blend', $this->directory.'/'.$name);
+
+    $result = Blender::open($name)
+        ->path($this->directory)
+        ->pythonExpression('import bpy, json; print("@@LARAVEL_BLENDER_JSON@@" + json.dumps({"file": bpy.data.filepath, "objects": len(bpy.data.objects)}))')
+        ->run()
+        ->throw();
+
+    expect($result->json('file'))->toBe(realpath($this->directory).DIRECTORY_SEPARATOR.$name)
+        ->and($result->json('objects'))->toBe(3);
+})->with(['-test.blend', '-y', '--python-expr']);
+
+it('converts and inspects files whose name starts with a dash', function () {
+    copy($this->directory.'/cube.blend', $this->directory.'/-cube.blend');
+
+    $cwd = getcwd();
+    chdir($this->directory);
+
+    try {
+        $output = Blender::convert('-cube.blend', '-cube.glb');
+        $roundTrip = Blender::convert('-cube.glb', '-cube.obj');
+        $info = Blender::inspect('-cube.obj');
+    } finally {
+        chdir($cwd);
+    }
+
+    expect($output)->toBe(realpath($this->directory).DIRECTORY_SEPARATOR.'-cube.glb')->toBeFile()
+        ->and($roundTrip)->toBeFile()
+        ->and(collect($info['objects'])->where('type', 'MESH'))->not->toBeEmpty();
+});
+
 it('renders a frame', function () {
     $result = Blender::render($this->directory.'/cube.blend')
         ->engine('CYCLES')
