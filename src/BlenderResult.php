@@ -102,11 +102,14 @@ final class BlenderResult
     /**
      * The files written by Blender, as reported in its output (`Saved: '...'`).
      *
+     * Blender 5 logs through its unified logger, which prefixes the message
+     * (timestamp, category) and may write it to stderr: both are supported.
+     *
      * @return array<int, string>
      */
     public function savedFiles(): array
     {
-        preg_match_all("/^\s*Saved: ['\"](.+?)['\"]/m", $this->output(), $matches);
+        preg_match_all("/(?:^|[\s|:])Saved: ['\"](.+?)['\"]/m", $this->output().PHP_EOL.$this->errorOutput(), $matches);
 
         return array_values(array_unique($matches[1]));
     }
