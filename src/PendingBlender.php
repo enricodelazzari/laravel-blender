@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender;
 
 use Closure;
@@ -455,9 +457,10 @@ class PendingBlender
 
     public function pendingProcess(): PendingProcess
     {
-        $process = Process::env(array_merge([
+        $process = Process::env([
             'LARAVEL_BLENDER_SCRIPTS' => dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts',
-        ], $this->environment));
+            ...$this->environment,
+        ]);
 
         $this->timeout === null
             ? $process->forever()

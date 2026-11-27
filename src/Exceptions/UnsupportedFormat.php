@@ -1,8 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender\Exceptions;
 
-class UnsupportedFormat extends BlenderException
+final class UnsupportedFormat extends BlenderException
 {
     /**
      * @param  array<int, string>  $supported

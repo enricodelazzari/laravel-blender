@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender\Enums;
 
 enum Engine: string

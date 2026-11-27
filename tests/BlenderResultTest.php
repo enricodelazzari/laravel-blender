@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Support\Facades\Process;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\BlenderProcessFailed;

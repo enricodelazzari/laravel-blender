@@ -1,12 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender\Commands;
 
 use Illuminate\Console\Command;
 use Maize\Blender\Blender;
 use Maize\Blender\Exceptions\BlenderException;
 
-class BlenderInfoCommand extends Command
+final class BlenderInfoCommand extends Command
 {
     public $signature = 'blender:info';
 
