@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        blender: ['4.2.3', '4.5.3']
+        blender: ['4.2.3', '4.5.3', '5.1.2']
 
     steps:
       - name: Checkout code
