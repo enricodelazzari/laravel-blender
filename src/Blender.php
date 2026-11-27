@@ -206,7 +206,7 @@ class Blender
 
     protected function extension(string $path): string
     {
-        return strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        return pathinfo($path, PATHINFO_EXTENSION) |> strtolower(...);
     }
 
     /**

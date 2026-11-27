@@ -187,12 +187,6 @@ final class BlenderResult
     {
         $output = $this->output().PHP_EOL.$this->errorOutput();
 
-        foreach (self::FATAL_MESSAGES as $message) {
-            if (str_contains($output, $message)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(self::FATAL_MESSAGES, fn (string $message): bool => str_contains($output, $message));
     }
 }
