@@ -26,6 +26,11 @@ afterEach(function () {
 /**
  * The value following the given option in a faked command.
  */
+function localPath(string $path): string
+{
+    return str_replace('/', DIRECTORY_SEPARATOR, $path);
+}
+
 function argument(PendingProcess $process, string $option): string
 {
     foreach ($process->command as $position => $argument) {
@@ -48,9 +53,9 @@ it('converts a file of a disk to another disk', function () {
         $input = argument($process, '--input');
         $output = argument($process, '--output');
 
-        expect($input)->toStartWith($this->temporary)->toEndWith('/input/chairs/chair.fbx')
+        expect($input)->toStartWith($this->temporary)->toEndWith(localPath('/input/chairs/chair.fbx'))
             ->and(file_get_contents($input))->toBe('fbx')
-            ->and($output)->toStartWith($this->temporary)->toEndWith('/output/exports/chair.glb');
+            ->and($output)->toStartWith($this->temporary)->toEndWith(localPath('/output/exports/chair.glb'));
 
         file_put_contents($output, 'glb');
 
@@ -101,7 +106,7 @@ it('downloads extra files keeping their relative structure', function () {
             ->and(file_get_contents(dirname($file).'/textures/metal.png'))->toBe('metal')
             ->and(file_get_contents($root.'/shared/hdri.exr'))->toBe('hdri');
 
-        return Process::result('@@LARAVEL_BLENDER_JSON@@{"file":"'.$file.'","objects":[]}');
+        return Process::result('@@LARAVEL_BLENDER_JSON@@'.json_encode(['file' => $file, 'objects' => []]));
     });
 
     $info = Blender::disk('models')
@@ -153,7 +158,7 @@ it('renders a file of a disk and uploads the saved frames', function () {
     Process::fake(function (PendingProcess $process) {
         $output = argument($process, '--render-output');
 
-        expect($output)->toEndWith('/output/renders/product_####')
+        expect($output)->toEndWith(localPath('/output/renders/product_####'))
             ->and(in_array('CYCLES', $process->command, true))->toBeTrue();
 
         $saved = [];

@@ -58,7 +58,7 @@ final class Workspace
      */
     public function input(string $diskPath): string
     {
-        return $this->inputDirectory().DIRECTORY_SEPARATOR.self::normalize($diskPath);
+        return $this->inputDirectory().DIRECTORY_SEPARATOR.self::localPath($diskPath);
     }
 
     /**
@@ -67,7 +67,7 @@ final class Workspace
      */
     public function output(string $diskPath): string
     {
-        $path = $this->outputDirectory().DIRECTORY_SEPARATOR.self::normalize($diskPath);
+        $path = $this->outputDirectory().DIRECTORY_SEPARATOR.self::localPath($diskPath);
 
         $this->ensureDirectory(dirname($path));
 
@@ -80,6 +80,11 @@ final class Workspace
      */
     public function diskPath(string $localPath): ?string
     {
+        // On Windows Blender may report paths with forward slashes.
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $localPath = str_replace('/', '\\', $localPath);
+        }
+
         $prefix = $this->outputDirectory().DIRECTORY_SEPARATOR;
 
         return str_starts_with($localPath, $prefix)
@@ -172,6 +177,14 @@ final class Workspace
     public function delete(): void
     {
         (new LocalFilesystem)->deleteDirectory($this->root);
+    }
+
+    /**
+     * A normalized disk path, using the directory separator of the local filesystem.
+     */
+    private static function localPath(string $diskPath): string
+    {
+        return str_replace('/', DIRECTORY_SEPARATOR, self::normalize($diskPath));
     }
 
     /**
