@@ -14,7 +14,7 @@ final class BlenderResult
 {
     /**
      * Marker printed by the bundled Python scripts (and by your own scripts,
-     * via the `laravel_blender_output()` helper) to return structured data.
+     * via `laravel_blender.output()`) to return structured data.
      */
     public const string JSON_MARKER = '@@LARAVEL_BLENDER_JSON@@';
 
