@@ -32,7 +32,7 @@ Blender::inspect(storage_path('models/chair.glb'));
 - PHP 8.5+
 - Laravel 13+
 - Blender installed on the machine running the code (the web server or, better, your queue workers).
-  Blender 4.x and 5.x are supported; CI runs the integration tests against Blender 4.2 LTS, 4.5 LTS and 5.1. The [official builds](https://www.blender.org/download/) are recommended:
+  Blender 4.x and 5.x are supported; CI runs the integration tests against Blender 4.2 LTS, 4.5 LTS, 5.2 LTS and 5.3. The [official builds](https://www.blender.org/download/) are recommended:
   distribution packages often ship without some importers/exporters (e.g. USD) or without NumPy, which is
   required by the glTF add-on.
 
