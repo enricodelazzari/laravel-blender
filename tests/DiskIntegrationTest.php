@@ -69,3 +69,17 @@ it('uploads every file of a separate gltf export', function () {
 
     expect(collect($info['objects'])->where('type', 'MESH'))->not->toBeEmpty();
 });
+
+it('renders thumbnails of files stored on disks', function () {
+    $path = Blender::fromDisk('models')
+        ->toDisk('exports')
+        ->thumbnail('scenes/cube.blend', 'thumbs/cube.png', 32, ['samples' => 1]);
+
+    expect($path)->toBe('thumbs/cube.png');
+
+    $this->exports->assertExists('thumbs/cube.png');
+
+    [$width, $height] = getimagesizefromstring((string) $this->exports->get('thumbs/cube.png'));
+
+    expect([$width, $height])->toBe([32, 32]);
+});

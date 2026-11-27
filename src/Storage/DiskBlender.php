@@ -126,6 +126,21 @@ class DiskBlender
     }
 
     /**
+     * Render a thumbnail of a file of the source disk and write the image to
+     * the given path of the target disk; returns that path.
+     *
+     * @param  array<string, mixed>  $options  See `Blender::THUMBNAIL_OPTIONS`.
+     */
+    public function thumbnail(string $input, string $output, int $size = 512, array $options = []): string
+    {
+        return $this->process($input, function (Workspace $workspace) use ($input, $output, $size, $options): string {
+            $this->blender->thumbnail($workspace->input($input), $workspace->output($output), $size, $options);
+
+            return Workspace::normalize($output);
+        });
+    }
+
+    /**
      * Start a render of a file of the source disk. Paths given to `->output()`
      * are paths of the target disk (use `#` as frame number placeholder).
      */

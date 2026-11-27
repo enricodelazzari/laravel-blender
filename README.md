@@ -308,6 +308,7 @@ Models and renders often live on a [filesystem disk](https://laravel.com/docs/fi
 ```php
 // Read from and write to the same disk
 Blender::disk('s3')->convert('models/chair.fbx', 'models/chair.glb'); // "models/chair.glb"
+Blender::disk('s3')->thumbnail('models/chair.glb', 'thumbs/chair.png', size: 512); // "thumbs/chair.png"
 
 // Read from one disk and write to another one
 Blender::fromDisk('uploads')
