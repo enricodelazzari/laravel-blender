@@ -311,7 +311,37 @@ Both `Blender` and the pending invocation are macroable.
 
 ## Testing
 
-Since the package runs Blender through Laravel's `Process` facade, you can fake it in your tests:
+Call `Blender::fake()` to stop real Blender processes: every invocation is recorded and answered with a fake result
+(a successful run by default; `convert()` and `inspect()` return sensible payloads).
+
+```php
+use Maize\Blender\Facades\Blender;
+use Maize\Blender\Testing\RecordedInvocation;
+
+Blender::fake([
+    // keys match the opened file, a script path or name, or the command line (`*` wildcards)
+    '/scenes/*.blend' => Blender::result(output: 'Fra:1', savedFiles: ['/renders/frame_0001.png']),
+    'inspect.py' => Blender::result(json: ['scenes' => [], 'objects' => ['Cube'], 'materials' => []]),
+    'broken.py' => Blender::result(errorOutput: 'boom', exitCode: 1),
+]);
+
+// ... run your code
+
+Blender::assertRendered('/scenes/shot.blend', fn (RecordedInvocation $render) => $render->frames() === ['1']);
+Blender::assertConverted('/in/model.fbx', '/out/model.glb');
+Blender::assertInspected('/scenes/shot.blend');
+Blender::assertScriptRan('thumbnail.py');
+Blender::assertRan(fn (RecordedInvocation $run) => $run->file() === '/scenes/shot.blend');
+Blender::assertRanTimes('/scenes/shot.blend', 2);
+Blender::assertNotRan('/scenes/other.blend');
+Blender::assertNothingRan();
+```
+
+You can also pass a closure that receives the recorded invocation and returns a result (or `null` to use the default),
+and call `->preventStrayInvocations()` to throw when an invocation has no matching fake result.
+`Blender::fake()` also replaces `Maize\Blender\Blender` in the container, so injected instances are faked too.
+
+Since the package runs Blender through Laravel's `Process` facade, `Process::fake()` and its assertions work as well:
 
 ```php
 use Illuminate\Support\Facades\Process;

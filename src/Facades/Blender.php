@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Maize\Blender\Facades;
 
+use Closure;
 use Illuminate\Support\Facades\Facade;
+use Maize\Blender\BlenderResult;
+use Maize\Blender\Testing\BlenderFake;
 
 /**
  * @method static \Maize\Blender\PendingBlender make()
@@ -19,11 +22,46 @@ use Illuminate\Support\Facades\Facade;
  * @method static bool available()
  * @method static string binary()
  * @method static string scriptsPath(string $script = '')
+ * @method static \Maize\Blender\Testing\BlenderFake preventStrayInvocations(bool $prevent = true)
+ * @method static \Maize\Blender\Testing\BlenderFake fakeVersion(string $version)
+ * @method static array<int, \Maize\Blender\Testing\RecordedInvocation> recorded(?\Closure $callback = null)
+ * @method static void assertRan(\Closure|string $callback)
+ * @method static void assertRanTimes(\Closure|string $callback, int $times = 1)
+ * @method static void assertNotRan(\Closure|string $callback)
+ * @method static void assertNothingRan()
+ * @method static void assertRendered(?string $file = null, ?\Closure $callback = null)
+ * @method static void assertConverted(string $input, string $output)
+ * @method static void assertInspected(string $file)
+ * @method static void assertScriptRan(string $path)
  *
  * @see \Maize\Blender\Blender
  */
 final class Blender extends Facade
 {
+    /**
+     * Replace Blender with a fake that records every invocation instead of running it.
+     *
+     * @param  array<string, mixed>|Closure|null  $results  Fake results by pattern (opened file, script, command line) or a closure receiving the invocation.
+     */
+    public static function fake(array|Closure|null $results = null): BlenderFake
+    {
+        $fake = new BlenderFake((array) self::$app?->make('config')->get('blender', []), $results);
+
+        self::swap($fake);
+
+        return $fake;
+    }
+
+    /**
+     * Build a fake Blender result, to be used with `Blender::fake()`.
+     *
+     * @param  array<int, string>  $savedFiles
+     */
+    public static function result(string $output = '', string $errorOutput = '', int $exitCode = 0, mixed $json = null, array $savedFiles = []): BlenderResult
+    {
+        return BlenderFake::result($output, $errorOutput, $exitCode, $json, $savedFiles);
+    }
+
     #[\Override]
     protected static function getFacadeAccessor(): string
     {
