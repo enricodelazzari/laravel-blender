@@ -356,6 +356,7 @@ class PendingBlender
      *
      * @return array<int, string>
      */
+    #[\NoDiscard]
     public function toArray(): array
     {
         $command = [$this->binary, '--background'];
@@ -419,6 +420,7 @@ class PendingBlender
     /**
      * The full command line, escaped for a shell.
      */
+    #[\NoDiscard]
     public function toCommand(): string
     {
         return implode(' ', array_map(
