@@ -6,6 +6,7 @@ namespace Maize\Blender;
 
 use Illuminate\Support\Traits\Macroable;
 use Maize\Blender\Exceptions\BlenderException;
+use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Exceptions\UnsupportedFormat;
 use Throwable;
 
@@ -89,11 +90,17 @@ class Blender
      * Build the conversion of a 3D file into another format,
      * guessing both formats from the file extensions.
      *
+     * Script arguments are emitted as `--name=value`, so paths starting
+     * with a dash are never mistaken for options by `argparse`.
+     *
      * @param  array<string, mixed>  $exportOptions  Keyword arguments for the Blender export operator.
      * @param  array<string, mixed>  $importOptions  Keyword arguments for the Blender import operator.
      */
     public function conversion(string $input, string $output, array $exportOptions = [], array $importOptions = []): PendingBlender
     {
+        InvalidArgument::assertNoNullBytes($input, 'input path');
+        InvalidArgument::assertNoNullBytes($output, 'output path');
+
         $inputExtension = $this->extension($input);
         $outputExtension = $this->extension($output);
 
@@ -112,7 +119,8 @@ class Blender
         }
 
         if ($inputExtension === 'blend') {
-            return $this->script($this->scriptsPath('convert.py'), $arguments, $input);
+            return $this->script($this->scriptsPath('convert.py'), file: $input)
+                ->withArguments($arguments, inline: true);
         }
 
         $arguments['--input'] = $input;
@@ -121,7 +129,9 @@ class Blender
             $arguments['--import-options'] = $this->encode($importOptions);
         }
 
-        return $this->script($this->scriptsPath('convert.py'), $arguments)->factoryStartup();
+        return $this->script($this->scriptsPath('convert.py'))
+            ->withArguments($arguments, inline: true)
+            ->factoryStartup();
     }
 
     /**
@@ -144,6 +154,8 @@ class Blender
      */
     public function inspect(string $file): array
     {
+        InvalidArgument::assertNoNullBytes($file, 'file path');
+
         $extension = $this->extension($file);
 
         if (! in_array($extension, self::IMPORT_FORMATS, true)) {
@@ -152,7 +164,7 @@ class Blender
 
         $pending = $extension === 'blend'
             ? $this->script($this->scriptsPath('inspect.py'), file: $file)
-            : $this->script($this->scriptsPath('inspect.py'), ['--input' => $file])->factoryStartup();
+            : $this->script($this->scriptsPath('inspect.py'))->withArguments(['--input' => $file], inline: true)->factoryStartup();
 
         return (array) $pending->run()->throw()->json();
     }
