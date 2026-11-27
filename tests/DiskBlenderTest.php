@@ -28,7 +28,17 @@ afterEach(function () {
  */
 function argument(PendingProcess $process, string $option): string
 {
-    return $process->command[array_search($option, $process->command, true) + 1];
+    foreach ($process->command as $position => $argument) {
+        if (str_starts_with($argument, $option.'=')) {
+            return substr($argument, strlen($option) + 1);
+        }
+
+        if ($argument === $option) {
+            return $process->command[$position + 1];
+        }
+    }
+
+    throw new RuntimeException("Missing argument [{$option}].");
 }
 
 it('converts a file of a disk to another disk', function () {
