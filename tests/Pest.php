@@ -26,3 +26,21 @@ function temporaryDirectory(): string
         ->create()
         ->path();
 }
+
+/**
+ * Decode the arguments of a generated `laravel_blender` Python step of a command
+ * (e.g. "apply_render_settings"), or null when the command has no such step.
+ *
+ * @param  array<int, string>  $command
+ * @return array<string, mixed>|null
+ */
+function generatedStep(array $command, string $function): ?array
+{
+    foreach ($command as $argument) {
+        if (str_contains($argument, "lb.{$function}(") && preg_match('/lb\.decode\("([A-Za-z0-9+\/=]+)"\)/', $argument, $matches) === 1) {
+            return json_decode(base64_decode($matches[1]), true, flags: JSON_THROW_ON_ERROR);
+        }
+    }
+
+    return null;
+}

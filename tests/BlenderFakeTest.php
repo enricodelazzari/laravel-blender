@@ -8,6 +8,7 @@ use Maize\Blender\Facades\Blender;
 use Maize\Blender\Testing\BlenderFake;
 use Maize\Blender\Testing\RecordedInvocation;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\ExpectationFailedException;
 
 it('does not run any process and records renders', function () {
     Process::preventStrayProcesses();
@@ -145,4 +146,17 @@ it('streams fake output to the callback', function () {
 
 it('returns a BlenderFake instance', function () {
     expect(Blender::fake())->toBeInstanceOf(BlenderFake::class);
+});
+
+it('fakes thumbnails and still renders', function () {
+    $fake = Blender::fake();
+
+    expect(Blender::thumbnail('/in/chair.glb', '/out/chair.png', 256))->toBe('/out/chair.png')
+        ->and(Blender::thumbnail('/in/scene.blend', '/out/scene.webp'))->toBe('/out/scene.webp')
+        ->and(Blender::render('/in/scene.blend')->renderStill('/out/still.jpg')->run()->savedFiles())->toBe(['/out/still.jpg']);
+
+    $fake->assertThumbnailed('/in/chair.glb', '/out/chair.png');
+    $fake->assertThumbnailed('/in/scene.blend');
+
+    expect(fn () => $fake->assertThumbnailed('/in/other.glb'))->toThrow(ExpectationFailedException::class);
 });

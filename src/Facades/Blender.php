@@ -17,6 +17,8 @@ use Maize\Blender\Testing\BlenderFake;
  * @method static \Maize\Blender\PendingBlender render(string $file)
  * @method static \Maize\Blender\PendingBlender conversion(string $input, string $output, array $exportOptions = [], array $importOptions = [])
  * @method static string convert(string $input, string $output, array $exportOptions = [], array $importOptions = [])
+ * @method static \Maize\Blender\PendingBlender thumbnailing(string $input, string $output, int $size = 512, array $options = [])
+ * @method static string thumbnail(string $input, string $output, int $size = 512, array $options = [])
  * @method static array inspect(string $file)
  * @method static \Maize\Blender\Storage\DiskBlender disk(string|\Illuminate\Contracts\Filesystem\Filesystem $disk)
  * @method static \Maize\Blender\Storage\DiskBlender fromDisk(string|\Illuminate\Contracts\Filesystem\Filesystem $disk)
@@ -35,6 +37,7 @@ use Maize\Blender\Testing\BlenderFake;
  * @method static void assertRendered(?string $file = null, ?\Closure $callback = null)
  * @method static void assertConverted(string $input, string $output)
  * @method static void assertInspected(string $file)
+ * @method static void assertThumbnailed(string $input, ?string $output = null)
  * @method static void assertScriptRan(string $path)
  *
  * @see \Maize\Blender\Blender

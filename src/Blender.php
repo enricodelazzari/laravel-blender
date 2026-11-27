@@ -6,6 +6,7 @@ namespace Maize\Blender;
 
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Traits\Macroable;
+use InvalidArgumentException;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Exceptions\UnsupportedFormat;
@@ -29,6 +30,30 @@ class Blender
 
     /** @var array<int, string> */
     public const array EXPORT_FORMATS = ['blend', 'obj', 'fbx', 'glb', 'gltf', 'stl', 'ply', 'usd', 'usda', 'usdc', 'usdz', 'abc', 'dae', 'x3d'];
+
+    /** @var array<int, string> */
+    public const array THUMBNAIL_FORMATS = ['png', 'jpg', 'jpeg', 'webp'];
+
+    /**
+     * Options accepted by `thumbnail()` and their defaults
+     * (null means "decided by the output format or the Blender build").
+     *
+     * @var array<string, mixed>
+     */
+    public const array THUMBNAIL_OPTIONS = [
+        'elevation' => 25,          // camera angle above the horizon, in degrees
+        'azimuth' => 35,            // camera angle around the vertical axis, 0 is the front view
+        'margin' => 0.08,           // empty space around the model, as a fraction of the image
+        'lens' => 50,               // camera focal length, in millimeters
+        'engine' => 'CYCLES',       // CYCLES renders on the CPU; EEVEE and Workbench need a GPU
+        'samples' => 16,
+        'denoise' => null,          // enabled when OpenImageDenoise is available
+        'transparent' => null,      // true, except for JPEG
+        'quality' => null,          // JPEG/WEBP quality, 0-100
+        'lights' => 'auto',         // add lights when the scene has none (true to always add them, false to never)
+        'world_color' => null,      // [r, g, b] ambient light color, used when the scene has no world
+        'import_options' => [],     // keyword arguments for the import operator
+    ];
 
     /**
      * @param  array<string, mixed>  $config
@@ -145,6 +170,75 @@ class Blender
     public function convert(string $input, string $output, array $exportOptions = [], array $importOptions = []): string
     {
         $result = $this->conversion($input, $output, $exportOptions, $importOptions)->run()->throw();
+
+        return (string) $result->json('output', $output);
+    }
+
+    /**
+     * Build the render of a thumbnail of a 3D file (any importable format or a .blend):
+     * a camera framing all the visible objects is added, along with some lights
+     * when the scene has none. The image format is guessed from the output extension.
+     *
+     * @param  array<string, mixed>  $options  See `THUMBNAIL_OPTIONS`.
+     */
+    public function thumbnailing(string $input, string $output, int $size = 512, array $options = []): PendingBlender
+    {
+        $inputExtension = $this->extension($input);
+        $outputExtension = $this->extension($output);
+
+        if (! in_array($inputExtension, self::IMPORT_FORMATS, true)) {
+            throw UnsupportedFormat::forExtension($inputExtension, self::IMPORT_FORMATS);
+        }
+
+        if (! in_array($outputExtension, self::THUMBNAIL_FORMATS, true)) {
+            throw UnsupportedFormat::forExtension($outputExtension, self::THUMBNAIL_FORMATS);
+        }
+
+        if ($size < 1) {
+            throw new InvalidArgumentException('The thumbnail size must be at least 1 pixel.');
+        }
+
+        $unknown = array_diff_key($options, self::THUMBNAIL_OPTIONS);
+
+        if ($unknown !== []) {
+            throw new InvalidArgumentException(sprintf(
+                'Unknown thumbnail options [%s]. Supported options: %s.',
+                implode(', ', array_keys($unknown)),
+                implode(', ', array_keys(self::THUMBNAIL_OPTIONS)),
+            ));
+        }
+
+        $options = [...self::THUMBNAIL_OPTIONS, ...$options];
+        $options['transparent'] ??= ! in_array($outputExtension, ['jpg', 'jpeg'], true);
+
+        $arguments = [
+            '--size' => $size,
+            '--options' => $this->encode(array_intersect_key($options, array_flip([
+                'elevation', 'azimuth', 'margin', 'lens', 'engine', 'lights', 'world_color', 'import_options',
+            ]))),
+        ];
+
+        $pending = $inputExtension === 'blend'
+            ? $this->script($this->scriptsPath('thumbnail.py'), file: $input)->withArguments($arguments, inline: true)
+            : $this->script($this->scriptsPath('thumbnail.py'))->withArguments(['--input' => $input, ...$arguments], inline: true)->factoryStartup();
+
+        return $pending
+            ->resolution($size, $size)
+            ->samples((int) $options['samples'])
+            ->transparent((bool) $options['transparent'])
+            ->when($options['denoise'] !== null, fn (PendingBlender $pending) => $pending->denoise((bool) $options['denoise']))
+            ->when($options['quality'] !== null, fn (PendingBlender $pending) => $pending->quality((int) $options['quality']))
+            ->renderStill($output);
+    }
+
+    /**
+     * Render a thumbnail of a 3D file and return the path of the image.
+     *
+     * @param  array<string, mixed>  $options  See `THUMBNAIL_OPTIONS`.
+     */
+    public function thumbnail(string $input, string $output, int $size = 512, array $options = []): string
+    {
+        $result = $this->thumbnailing($input, $output, $size, $options)->run()->throw();
 
         return (string) $result->json('output', $output);
     }

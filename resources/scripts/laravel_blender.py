@@ -10,6 +10,7 @@ You can use them in your own scripts too:
     laravel_blender.output({"hello": "world"})  # read it in PHP with $result->json()
 """
 
+import base64
 import json
 import os
 import sys
@@ -114,3 +115,144 @@ def save(path, options=None):
         bpy.ops.wm.save_as_mainfile(filepath=path, **(options or {}))
         return
     _run(EXPORTERS, "export", path, options)
+
+
+def decode(payload):
+    """Decode a base64 encoded JSON payload (used to pass values from PHP without building Python code)."""
+    return json.loads(base64.b64decode(payload).decode("utf-8"))
+
+
+def scene(name=None):
+    """The scene with the given name, or the context scene."""
+    if not name:
+        return bpy.context.scene
+    found = bpy.data.scenes.get(name)
+    if found is None:
+        raise RuntimeError("Scene not found: %s" % name)
+    return found
+
+
+def warn(message):
+    print("Warning: laravel-blender: %s" % message)
+    sys.stdout.flush()
+
+
+def denoising_available():
+    """Whether Cycles can denoise on the CPU (OpenImageDenoise is missing from some distribution builds)."""
+    try:
+        import _cycles
+    except ImportError:
+        return False
+    return bool(getattr(_cycles, "with_openimagedenoise", False))
+
+
+def set_denoising(target, enabled):
+    """Enable or disable Cycles denoising, keeping it disabled when it is not available."""
+    cycles = getattr(target, "cycles", None)
+    if cycles is None:
+        return
+    if enabled and not denoising_available():
+        warn("denoising is not available in this Blender build, it has been disabled")
+        enabled = False
+    cycles.use_denoising = enabled
+
+
+def use_alpha(target):
+    """Store the alpha channel, when the output format supports it."""
+    try:
+        target.render.image_settings.color_mode = "RGBA"
+    except TypeError:
+        pass
+
+
+def apply_render_settings(settings=None, **kwargs):
+    """
+    Apply render settings to a scene, given as a dict and/or keyword arguments:
+    scene, resolution [x, y, percentage], samples, camera, transparent,
+    denoise, quality, view_transform, look. Missing or None values are left untouched.
+    """
+    settings = dict(settings or {}, **kwargs)
+    target = scene(settings.get("scene"))
+    render = target.render
+
+    if settings.get("resolution") is not None:
+        render.resolution_x, render.resolution_y, render.resolution_percentage = settings["resolution"]
+
+    if settings.get("samples") is not None:
+        samples = int(settings["samples"])
+        if getattr(target, "cycles", None) is not None:
+            target.cycles.samples = samples
+        if hasattr(target.eevee, "taa_render_samples"):
+            target.eevee.taa_render_samples = samples
+
+    if settings.get("camera") is not None:
+        camera = bpy.data.objects.get(settings["camera"])
+        if camera is None or camera.type != "CAMERA":
+            raise RuntimeError("Camera not found: %s" % settings["camera"])
+        target.camera = camera
+
+    if settings.get("transparent") is not None:
+        render.film_transparent = bool(settings["transparent"])
+        if render.film_transparent:
+            use_alpha(target)
+
+    if settings.get("denoise") is not None:
+        set_denoising(target, bool(settings["denoise"]))
+
+    if settings.get("quality") is not None:
+        render.image_settings.quality = int(settings["quality"])
+
+    if settings.get("view_transform") is not None:
+        target.view_settings.view_transform = settings["view_transform"]
+
+    if settings.get("look") is not None:
+        target.view_settings.look = settings["look"]
+
+    return target
+
+
+IMAGE_FORMATS = {
+    ".png": "PNG",
+    ".jpg": "JPEG",
+    ".jpeg": "JPEG",
+    ".webp": "WEBP",
+    ".bmp": "BMP",
+    ".tga": "TARGA",
+    ".tif": "TIFF",
+    ".tiff": "TIFF",
+    ".exr": "OPEN_EXR",
+    ".hdr": "HDR",
+    ".jp2": "JPEG2000",
+}
+
+
+def render_still(path, scene_name=None):
+    """
+    Render the current frame and save it to exactly `path` (no frame number
+    is added). The image format is guessed from the extension, when known.
+    """
+    path = os.path.abspath(path)
+    target = scene(scene_name)
+    image_settings = target.render.image_settings
+    file_format = IMAGE_FORMATS.get(extension(path))
+    if file_format is not None and image_settings.file_format != file_format:
+        image_settings.file_format = file_format
+    if target.render.film_transparent:
+        use_alpha(target)
+
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    result = bpy.ops.render.render(scene=target.name)
+    if "FINISHED" not in result:
+        raise RuntimeError("Unable to render the scene %s (%s)" % (target.name, ", ".join(result)))
+    bpy.data.images["Render Result"].save_render(filepath=path, scene=target)
+
+    percentage = target.render.resolution_percentage / 100
+    print("Saved: '%s'" % path)
+    output({
+        "output": path,
+        "scene": target.name,
+        "frame": target.frame_current,
+        "width": int(target.render.resolution_x * percentage),
+        "height": int(target.render.resolution_y * percentage),
+    })
+    return path
