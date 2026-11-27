@@ -109,14 +109,24 @@ final readonly class RecordedInvocation
     }
 
     /**
-     * The value following the given script argument (e.g. `--output`).
+     * The value of the given script argument, in both the `--output value`
+     * and the `--output=value` forms.
      */
     public function argument(string $name): ?string
     {
         $arguments = $this->arguments();
-        $position = array_search($name, $arguments, true);
 
-        return $position === false ? null : ($arguments[$position + 1] ?? null);
+        foreach ($arguments as $position => $argument) {
+            if (str_starts_with($argument, $name.'=')) {
+                return substr($argument, strlen($name) + 1);
+            }
+
+            if ($argument === $name) {
+                return $arguments[$position + 1] ?? null;
+            }
+        }
+
+        return null;
     }
 
     /**
