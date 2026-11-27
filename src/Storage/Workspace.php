@@ -6,13 +6,14 @@ namespace Maize\Blender\Storage;
 
 use FilesystemIterator;
 use Illuminate\Contracts\Filesystem\Filesystem;
-use Illuminate\Filesystem\Filesystem as LocalFilesystem;
 use InvalidArgumentException;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\FileNotFoundOnDisk;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use Spatie\TemporaryDirectory\TemporaryDirectory;
 use SplFileInfo;
+use Throwable;
 
 /**
  * A unique temporary directory where files of a disk are downloaded,
@@ -25,16 +26,32 @@ use SplFileInfo;
  */
 final class Workspace
 {
+    /**
+     * Prefix of the workspace directories, used by `blender:prune` to find leftovers.
+     */
+    public const string PREFIX = 'blender-';
+
+    private readonly TemporaryDirectory $directory;
+
     private readonly string $root;
 
     public function __construct(string $temporaryDirectory)
     {
-        $this->root = rtrim($temporaryDirectory, '/\\').DIRECTORY_SEPARATOR.'blender-'.bin2hex(random_bytes(10));
+        try {
+            // deleteWhenDestroyed() is a safety net: delete() is called explicitly in a `finally`.
+            $this->directory = (new TemporaryDirectory($temporaryDirectory))
+                ->name(self::PREFIX.bin2hex(random_bytes(10)))
+                ->permission(0o755)
+                ->deleteWhenDestroyed()
+                ->create();
+        } catch (Throwable $e) {
+            throw new BlenderException(sprintf('Unable to create a temporary directory in [%s]: %s', $temporaryDirectory, $e->getMessage()), previous: $e);
+        }
+
+        $this->root = $this->directory->path();
 
         foreach ([$this->inputDirectory(), $this->outputDirectory()] as $directory) {
-            if (! is_dir($directory) && ! @mkdir($directory, 0o755, true) && ! is_dir($directory)) {
-                throw new BlenderException(sprintf('Unable to create the temporary directory [%s].', $directory));
-            }
+            $this->ensureDirectory($directory);
         }
     }
 
@@ -176,7 +193,7 @@ final class Workspace
      */
     public function delete(): void
     {
-        (new LocalFilesystem)->deleteDirectory($this->root);
+        $this->directory->delete();
     }
 
     /**

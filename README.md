@@ -272,6 +272,19 @@ Every operation:
    (a `.gltf` export uploads the `.gltf`, the `.bin` and the textures; a render uploads all the saved frames),
 5. deletes the working directory, also when Blender fails.
 
+If the PHP process itself is killed (for example a queue worker reaching its `timeout`), step 5 never runs and
+the working directory is left behind. Schedule the `blender:prune` command to delete those leftovers:
+
+```php
+// routes/console.php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('blender:prune --hours=6')->hourly();
+```
+
+It only deletes directories created by the package (`blender-` followed by 20 hex characters) that are older
+than `--hours` (24 by default); use `--dry-run` to list them first.
+
 A missing input throws a `Maize\Blender\Exceptions\FileNotFoundOnDisk` exception before Blender is started.
 When the conversion fails nothing is uploaded; when a render fails, the frames saved before the failure are uploaded.
 The render output defaults to `{directory of the file}/{file name}_####`; renders can not be started asynchronously
