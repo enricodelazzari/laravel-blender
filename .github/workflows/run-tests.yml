@@ -65,3 +65,40 @@ jobs:
 
       - name: Execute tests
         run: vendor/bin/pest --ci
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    name: Integration - Blender ${{ matrix.blender }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        blender: ['4.2.3', '4.5.3']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.4
+          coverage: none
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6 libegl1
+          SERIES=$(echo "${{ matrix.blender }}" | cut -d. -f1,2)
+          curl -sSL "https://download.blender.org/release/Blender${SERIES}/blender-${{ matrix.blender }}-linux-x64.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          echo "BLENDER_BINARY=$RUNNER_TEMP/blender-${{ matrix.blender }}-linux-x64/blender" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: composer update --prefer-stable --prefer-dist --no-interaction
+
+      - name: Execute integration tests
+        run: |
+          "$BLENDER_BINARY" --version
+          vendor/bin/pest --ci tests/IntegrationTest.php

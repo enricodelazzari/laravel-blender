@@ -1,0 +1,216 @@
+<?php
+
+namespace Maize\Blender;
+
+use Illuminate\Support\Traits\Macroable;
+use Maize\Blender\Exceptions\BlenderException;
+use Maize\Blender\Exceptions\UnsupportedFormat;
+
+class Blender
+{
+    use Macroable;
+
+    /**
+     * Extensions handled by the bundled conversion script.
+     *
+     * Some formats depend on how Blender was built: USD and Alembic are
+     * included in the official builds, Collada (.dae) was removed in Blender 5.0
+     * and X3D requires the "Web3D X3D/VRML2" extension since Blender 4.2.
+     *
+     * @var array<int, string>
+     */
+    public const IMPORT_FORMATS = ['blend', 'obj', 'fbx', 'glb', 'gltf', 'stl', 'ply', 'usd', 'usda', 'usdc', 'usdz', 'abc', 'dae', 'x3d', 'wrl'];
+
+    /** @var array<int, string> */
+    public const EXPORT_FORMATS = ['blend', 'obj', 'fbx', 'glb', 'gltf', 'stl', 'ply', 'usd', 'usda', 'usdc', 'usdz', 'abc', 'dae', 'x3d'];
+
+    /**
+     * @param  array<string, mixed>  $config
+     */
+    public function __construct(protected array $config = []) {}
+
+    /**
+     * Start a new Blender invocation, without opening any file.
+     */
+    public function make(): PendingBlender
+    {
+        return new PendingBlender($this->config);
+    }
+
+    /**
+     * Start a new Blender invocation that opens the given file.
+     */
+    public function open(string $file): PendingBlender
+    {
+        return $this->make()->open($file);
+    }
+
+    /**
+     * Start a new Blender invocation that runs the given Python script,
+     * optionally on the given file.
+     *
+     * @param  array<int|string, scalar|null>  $arguments
+     */
+    public function script(string $path, array $arguments = [], ?string $file = null): PendingBlender
+    {
+        return $this->make()
+            ->open($file)
+            ->python($path)
+            ->withArguments($arguments);
+    }
+
+    /**
+     * Start a new Blender invocation that runs the given Python code,
+     * optionally on the given file.
+     *
+     * @param  array<int|string, scalar|null>  $arguments
+     */
+    public function python(string $code, array $arguments = [], ?string $file = null): PendingBlender
+    {
+        return $this->make()
+            ->open($file)
+            ->pythonExpression($code)
+            ->withArguments($arguments);
+    }
+
+    /**
+     * Start a render of the given file. Chain `->frame()` or `->animation()`
+     * to choose what to render (defaults to the start frame of the scene).
+     */
+    public function render(string $file): PendingBlender
+    {
+        return $this->open($file)->frame('+0');
+    }
+
+    /**
+     * Build the conversion of a 3D file into another format,
+     * guessing both formats from the file extensions.
+     *
+     * @param  array<string, mixed>  $exportOptions  Keyword arguments for the Blender export operator.
+     * @param  array<string, mixed>  $importOptions  Keyword arguments for the Blender import operator.
+     */
+    public function conversion(string $input, string $output, array $exportOptions = [], array $importOptions = []): PendingBlender
+    {
+        $inputExtension = $this->extension($input);
+        $outputExtension = $this->extension($output);
+
+        if (! in_array($inputExtension, self::IMPORT_FORMATS, true)) {
+            throw UnsupportedFormat::forExtension($inputExtension, self::IMPORT_FORMATS);
+        }
+
+        if (! in_array($outputExtension, self::EXPORT_FORMATS, true)) {
+            throw UnsupportedFormat::forExtension($outputExtension, self::EXPORT_FORMATS);
+        }
+
+        $arguments = ['--output' => $output];
+
+        if ($exportOptions !== []) {
+            $arguments['--export-options'] = $this->encode($exportOptions);
+        }
+
+        if ($inputExtension === 'blend') {
+            return $this->script($this->scriptsPath('convert.py'), $arguments, $input);
+        }
+
+        $arguments['--input'] = $input;
+
+        if ($importOptions !== []) {
+            $arguments['--import-options'] = $this->encode($importOptions);
+        }
+
+        return $this->script($this->scriptsPath('convert.py'), $arguments)->factoryStartup();
+    }
+
+    /**
+     * Convert a 3D file into another format and return the path of the converted file.
+     *
+     * @param  array<string, mixed>  $exportOptions
+     * @param  array<string, mixed>  $importOptions
+     */
+    public function convert(string $input, string $output, array $exportOptions = [], array $importOptions = []): string
+    {
+        $result = $this->conversion($input, $output, $exportOptions, $importOptions)->run()->throw();
+
+        return (string) $result->json('output', $output);
+    }
+
+    /**
+     * Describe the scenes, objects and materials of a file.
+     *
+     * @return array<string, mixed>
+     */
+    public function inspect(string $file): array
+    {
+        $extension = $this->extension($file);
+
+        if (! in_array($extension, self::IMPORT_FORMATS, true)) {
+            throw UnsupportedFormat::forExtension($extension, self::IMPORT_FORMATS);
+        }
+
+        $pending = $extension === 'blend'
+            ? $this->script($this->scriptsPath('inspect.py'), file: $file)
+            : $this->script($this->scriptsPath('inspect.py'), ['--input' => $file])->factoryStartup();
+
+        return (array) $pending->run()->throw()->json();
+    }
+
+    /**
+     * The installed Blender version (e.g. "4.2.3").
+     */
+    public function version(): string
+    {
+        $result = $this->make()->timeout(60)->pendingProcess()->run([$this->binary(), '--version']);
+
+        if (! $result->successful() || preg_match('/Blender\s+(\d+\.\d+(?:\.\d+)?)/', $result->output(), $matches) !== 1) {
+            throw new BlenderException(sprintf(
+                'Unable to detect the Blender version using the binary [%s]. %s',
+                $this->binary(),
+                trim($result->errorOutput() ?: $result->output()),
+            ));
+        }
+
+        return $matches[1];
+    }
+
+    /**
+     * Whether the configured Blender binary can be executed.
+     */
+    public function available(): bool
+    {
+        try {
+            $this->version();
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public function binary(): string
+    {
+        return (string) ($this->config['binary'] ?? 'blender');
+    }
+
+    /**
+     * Absolute path of the Python scripts bundled with the package.
+     */
+    public function scriptsPath(string $script = ''): string
+    {
+        $path = dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts';
+
+        return $script === '' ? $path : $path.DIRECTORY_SEPARATOR.$script;
+    }
+
+    protected function extension(string $path): string
+    {
+        return strtolower(pathinfo($path, PATHINFO_EXTENSION));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function encode(array $data): string
+    {
+        return (string) json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    }
+}
