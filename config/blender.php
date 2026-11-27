@@ -1,0 +1,80 @@
+<?php
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Blender binary
+    |--------------------------------------------------------------------------
+    |
+    | Absolute path (or command name available in $PATH) of the Blender
+    | executable. On macOS this is usually
+    | /Applications/Blender.app/Contents/MacOS/Blender
+    |
+    */
+
+    'binary' => env('BLENDER_BINARY', 'blender'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Timeout
+    |--------------------------------------------------------------------------
+    |
+    | Maximum number of seconds a Blender process is allowed to run.
+    | Renders can take a long time: set it to null to disable the timeout.
+    |
+    */
+
+    'timeout' => env('BLENDER_TIMEOUT', 600),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Threads
+    |--------------------------------------------------------------------------
+    |
+    | Number of threads used by Blender. Null (or 0) lets Blender use all
+    | the available cores.
+    |
+    */
+
+    'threads' => env('BLENDER_THREADS'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Factory startup
+    |--------------------------------------------------------------------------
+    |
+    | When enabled Blender ignores the user preferences and the startup
+    | file of the machine, which makes every run reproducible.
+    |
+    */
+
+    'factory_startup' => env('BLENDER_FACTORY_STARTUP', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Auto-execution of embedded scripts
+    |--------------------------------------------------------------------------
+    |
+    | .blend files can embed Python scripts (drivers, registered text blocks)
+    | that run automatically on load. Keep this disabled whenever you process
+    | files uploaded by your users.
+    |
+    */
+
+    'allow_autoexec' => env('BLENDER_ALLOW_AUTOEXEC', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Environment variables
+    |--------------------------------------------------------------------------
+    |
+    | Additional environment variables passed to every Blender process.
+    |
+    */
+
+    'environment' => [
+        // 'BLENDER_USER_SCRIPTS' => storage_path('blender/scripts'),
+    ],
+
+];

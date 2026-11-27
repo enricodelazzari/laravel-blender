@@ -1,85 +1,331 @@
-# :package_description
+# Laravel Blender
 
-[![Latest Version on Packagist](https://img.shields.io/packagist/v/:vendor_slug/:package_slug.svg?style=flat-square)](https://packagist.org/packages/:vendor_slug/:package_slug)
-[![GitHub Tests Action Status](https://github.com/spatie/package-skeleton-laravel/actions/workflows/run-tests.yml/badge.svg)](https://github.com/:vendor_slug/:package_slug/actions?query=workflow%3Arun-tests+branch%3Amain)
-[![GitHub Code Style Action Status](https://github.com/spatie/package-skeleton-laravel/actions/workflows/fix-php-code-style-issues.yml/badge.svg)](https://github.com/:vendor_slug/:package_slug/actions?query=workflow%3A"Fix+PHP+code+style+issues"+branch%3Amain)
-[![Total Downloads](https://img.shields.io/packagist/dt/:vendor_slug/:package_slug.svg?style=flat-square)](https://packagist.org/packages/:vendor_slug/:package_slug)
-<!--delete-->
----
-This repo can be used to scaffold a Laravel package. Follow these steps to get started:
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/maize-tech/laravel-blender.svg?style=flat-square)](https://packagist.org/packages/maize-tech/laravel-blender)
+[![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/maize-tech/laravel-blender/run-tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/maize-tech/laravel-blender/actions?query=workflow%3Arun-tests+branch%3Amain)
+[![GitHub Code Style Action Status](https://img.shields.io/github/actions/workflow/status/maize-tech/laravel-blender/fix-php-code-style-issues.yml?branch=main&label=code%20style&style=flat-square)](https://github.com/maize-tech/laravel-blender/actions?query=workflow%3A"Fix+PHP+code+style+issues"+branch%3Amain)
+[![Total Downloads](https://img.shields.io/packagist/dt/maize-tech/laravel-blender.svg?style=flat-square)](https://packagist.org/packages/maize-tech/laravel-blender)
 
-1. Press the "Use this template" button at the top of this repo to create a new repo with the contents of this skeleton.
-2. Run "php ./configure.php" to run a script that will replace all placeholders throughout all the files.
+Run [Blender](https://www.blender.org) headless from your Laravel application: render images and animations,
+convert 3D models between formats, inspect scenes and run your own Python scripts with a fluent API.
 
-   To run it unattended — from a script, or by handing it to a coding agent — pass `--no-interaction`
-   (`-n`) and the answers as options. It never prompts, and exits non-zero with a message naming any
-   option it still needs:
+```php
+use Maize\Blender\Facades\Blender;
 
-   ```bash
-   php ./configure.php -n --vendor-name="Spatie" --package-name="laravel-ray"
-   ```
+// Render the first frame of a scene
+Blender::render(storage_path('scenes/product.blend'))
+    ->engine('CYCLES')
+    ->output(storage_path('renders/product_####'))
+    ->format('PNG')
+    ->run()
+    ->throw()
+    ->savedFiles(); // ['/.../renders/product_0001.png']
 
-   Run "php ./configure.php --help" for the full list of options.
-3. Have fun creating your package.
-4. If you need help creating a package, consider picking up our <a href="https://laravelpackage.training">Laravel Package Training</a> video course.
----
-<!--/delete-->
-This is where your description should go. Limit it to a paragraph or two. Consider adding a small example.
+// Convert an FBX model to glTF binary
+Blender::convert(storage_path('models/chair.fbx'), storage_path('models/chair.glb'));
 
-## Support us
+// Read scenes, objects and materials of a file
+Blender::inspect(storage_path('models/chair.glb'));
+```
 
-[<img src="https://spatie.be/github-ad-image/:package_name.jpg" width="419px" />](https://spatie.be/github-ad-click/:package_name)
+## Requirements
 
-We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
+- PHP 8.3+
+- Laravel 11, 12 or 13
+- Blender installed on the machine running the code (the web server or, better, your queue workers).
+  Blender 4.x and 5.x are supported. The [official builds](https://www.blender.org/download/) are recommended:
+  distribution packages often ship without some importers/exporters (e.g. USD) or without NumPy, which is
+  required by the glTF add-on.
 
-We highly appreciate you sending us a postcard from your hometown, mentioning which of our package(s) you are using. You'll find our address on [our contact page](https://spatie.be/about-us). We publish all received postcards on [our virtual postcard wall](https://spatie.be/open-source/postcards).
+### Installing Blender on a server
+
+```bash
+# Official build (recommended)
+curl -L https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz | tar -xJ -C /opt
+ln -s /opt/blender-4.2.3-linux-x64/blender /usr/local/bin/blender
+
+# Runtime libraries needed by Blender on a minimal Debian/Ubuntu image
+apt-get install -y libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6
+```
 
 ## Installation
 
 You can install the package via composer:
 
 ```bash
-composer require :vendor_slug/:package_slug
+composer require maize-tech/laravel-blender
 ```
 
-You can publish and run the migrations with:
+Check that everything works:
 
 ```bash
-php artisan vendor:publish --tag=":package_slug-migrations"
-php artisan migrate
+php artisan blender:info
 ```
 
 You can publish the config file with:
 
 ```bash
-php artisan vendor:publish --tag=":package_slug-config"
+php artisan vendor:publish --tag="laravel-blender-config"
 ```
 
-This is the contents of the published config file:
+This is the content of the published config file:
 
 ```php
 return [
+    // Path of the Blender executable
+    'binary' => env('BLENDER_BINARY', 'blender'),
+
+    // Maximum number of seconds a Blender process can run (null to disable)
+    'timeout' => env('BLENDER_TIMEOUT', 600),
+
+    // Number of threads (null or 0 means all cores)
+    'threads' => env('BLENDER_THREADS'),
+
+    // Ignore user preferences and startup file, for reproducible runs
+    'factory_startup' => env('BLENDER_FACTORY_STARTUP', true),
+
+    // Allow Python scripts embedded in .blend files to run: keep it disabled for untrusted files
+    'allow_autoexec' => env('BLENDER_ALLOW_AUTOEXEC', false),
+
+    // Extra environment variables passed to every Blender process
+    'environment' => [],
 ];
-```
-
-Optionally, you can publish the views using
-
-```bash
-php artisan vendor:publish --tag=":package_slug-views"
 ```
 
 ## Usage
 
+### Rendering
+
 ```php
-$:variable = new VendorName\Skeleton();
-echo $:variable->echoPhrase('Hello, VendorName!');
+use Maize\Blender\Enums\Engine;
+use Maize\Blender\Enums\OutputFormat;
+use Maize\Blender\Facades\Blender;
+
+// A single frame (defaults to the start frame of the scene)
+Blender::render($blendFile)->frame(12)->run();
+
+// Several frames, or a range
+Blender::render($blendFile)->frame(1, 10, '20..30')->run();
+
+// The whole animation, optionally overriding start, end and step
+Blender::render($blendFile)->animation(start: 1, end: 120, step: 2)->run();
+
+// Full control
+$result = Blender::render($blendFile)
+    ->scene('Studio')
+    ->engine(Engine::Cycles)            // or Engine::EeveeNext, Engine::Workbench, ...
+    ->cyclesDevice('OPTIX')             // CPU, CUDA, OPTIX, HIP, ONEAPI, METAL (append +CPU to combine)
+    ->output('/renders/studio_####')    // "#" is replaced by the frame number
+    ->format(OutputFormat::Png)
+    ->threads(8)
+    ->timeout(3600)
+    ->run();
+
+$result->successful();
+$result->savedFiles();   // paths of the written images
+$result->errors();       // Blender errors and Python tracebacks
+$result->output();       // raw stdout
 ```
 
+Blender processes its command line arguments in order (for example `--render-output` is ignored when it comes
+after `--render-frame`): the builder always emits them in the right sequence, regardless of the order
+in which you call the methods. Inspect the generated command with `toArray()` or `toCommand()`.
+
+To tweak render settings that have no command line option, chain a Python expression or script.
+They run after the file is loaded and before rendering:
+
+```php
+Blender::render($blendFile)
+    ->pythonExpression(<<<'PY'
+        import bpy
+        scene = bpy.context.scene
+        scene.render.resolution_x = 800
+        scene.render.resolution_y = 800
+        scene.cycles.samples = 64
+        PY)
+    ->run();
+```
+
+### Converting 3D files
+
+```php
+// Returns the path of the converted file
+Blender::convert('/models/chair.fbx', '/models/chair.glb');
+
+// Pass keyword arguments to the Blender export (and import) operators
+Blender::convert(
+    input: '/models/chair.blend',
+    output: '/models/chair.glb',
+    exportOptions: ['export_draco_mesh_compression_enable' => true, 'export_apply' => true],
+);
+
+// Get the pending process instead of running it, e.g. to change the timeout
+Blender::conversion('/models/city.obj', '/models/city.usdz')->timeout(1800)->run()->throw();
+```
+
+Formats are guessed from the file extensions:
+
+| Format   | Extensions                    | Import | Export |
+|----------|-------------------------------|:------:|:------:|
+| Blender  | `.blend`                      | ✓      | ✓      |
+| glTF 2.0 | `.glb`, `.gltf`               | ✓      | ✓      |
+| FBX      | `.fbx`                        | ✓      | ✓      |
+| Wavefront| `.obj`                        | ✓      | ✓      |
+| STL      | `.stl`                        | ✓      | ✓      |
+| PLY      | `.ply`                        | ✓      | ✓      |
+| USD      | `.usd`, `.usda`, `.usdc`, `.usdz` | ✓  | ✓      |
+| Alembic  | `.abc`                        | ✓      | ✓      |
+| Collada  | `.dae` (removed in Blender 5) | ✓      | ✓      |
+| X3D/VRML | `.x3d`, `.wrl` (requires the X3D extension) | ✓ | ✓ (`.x3d`) |
+
+### Inspecting files
+
+```php
+$info = Blender::inspect('/models/chair.glb');
+
+$info['blender'];                       // "4.2.3"
+$info['scenes'][0]['frame_end'];        // 250
+$info['scenes'][0]['resolution'];       // ['x' => 1920, 'y' => 1080, 'percentage' => 100]
+$info['objects'][0]['mesh']['faces'];   // 1284
+$info['materials'];                     // ['Wood', 'Metal']
+```
+
+### Running your own Python scripts
+
+```php
+// A script file, with arguments and an optional file to open first
+$result = Blender::script(resource_path('blender/thumbnail.py'), [
+    '--output' => storage_path('thumbs/chair.png'),
+    '--size' => 512,
+], file: '/models/chair.blend')->run();
+
+// Inline Python code
+Blender::python('import bpy; print(len(bpy.data.objects))')->run();
+```
+
+Arguments are passed after `--` and are available in `sys.argv`. To send structured data back to PHP,
+print a JSON payload prefixed by `@@LARAVEL_BLENDER_JSON@@`, or use the helper module shipped with the package:
+
+```python
+import os, sys
+import bpy
+
+sys.path.insert(0, os.environ["LARAVEL_BLENDER_SCRIPTS"])  # set automatically by the package
+import laravel_blender
+
+args = laravel_blender.arguments()      # arguments after "--"
+laravel_blender.load("/models/chair.fbx")  # open or import any supported format
+laravel_blender.output({"objects": len(bpy.data.objects)})
+```
+
+```php
+$result = Blender::script(resource_path('blender/stats.py'))
+    ->run()
+    ->throw();
+
+$result->json('objects'); // 3
+```
+
+Python exceptions make the process fail (`--python-exit-code 1` is added automatically, disable it with
+`->pythonExitCode(false)`), and their traceback is available in `$result->errors()` and in the exception
+message thrown by `throw()`.
+
+### Queues
+
+Renders and conversions can take minutes: run them in a queued job, and make sure the job timeout
+is higher than the Blender timeout.
+
+```php
+class RenderProductPreview implements ShouldQueue
+{
+    use Queueable;
+
+    public $timeout = 1800;
+
+    public function __construct(public Product $product) {}
+
+    public function handle(): void
+    {
+        $files = Blender::render($this->product->scene_path)
+            ->output(storage_path("app/previews/{$this->product->id}_####"))
+            ->format('WEBP')
+            ->timeout(1700)
+            ->run()
+            ->throw()
+            ->savedFiles();
+
+        $this->product->update(['preview_path' => $files[0]]);
+    }
+}
+```
+
+### Asynchronous processes and real time output
+
+```php
+// Stream Blender's output while rendering
+Blender::render($blendFile)->animation()->run(function (string $type, string $output) {
+    logger()->debug($output);
+});
+
+// Start the process without waiting for it
+$process = Blender::render($blendFile)->animation()->start();
+
+while ($process->running()) {
+    // ...
+}
+
+$result = new \Maize\Blender\BlenderResult($process->wait());
+```
+
+### Advanced
+
+```php
+Blender::make()                       // nothing opened
+    ->open($file)
+    ->binary('/opt/blender-5.0/blender')
+    ->factoryStartup(false)           // load the user preferences and add-ons
+    ->allowAutoexec()                 // trusted files only!
+    ->withOptions(['--log-level', '0'])
+    ->path('/projects/scenes')        // working directory
+    ->env(['OCIO' => '/config.ocio'])
+    ->forever()                       // no timeout
+    ->tapProcess(fn ($process) => $process->idleTimeout(120))
+    ->when($preview, fn ($blender) => $blender->engine('BLENDER_WORKBENCH'))
+    ->run();
+```
+
+Both `Blender` and the pending invocation are macroable.
+
+## Security
+
+- Scripts embedded in `.blend` files are **not** executed (`--disable-autoexec`) unless you enable
+  `allow_autoexec`. Keep it disabled when processing files uploaded by users.
+- Never build Python code by concatenating user input: pass values as script arguments instead.
+- Blender can be resource hungry: prefer running it on dedicated queue workers, with a timeout.
+
 ## Testing
+
+Since the package runs Blender through Laravel's `Process` facade, you can fake it in your tests:
+
+```php
+use Illuminate\Support\Facades\Process;
+
+Process::fake([
+    '*' => Process::result("Saved: '/renders/frame_0001.png'"),
+]);
+
+// ... run your code
+
+Process::assertRan(fn ($process) => in_array('--render-frame', $process->command));
+```
+
+To run the package tests:
 
 ```bash
 composer test
 ```
+
+Integration tests run the real Blender binary (set `BLENDER_BINARY` if it is not in your `$PATH`)
+and are skipped when Blender is not available.
 
 ## Changelog
 
@@ -95,8 +341,10 @@ Please review [our security policy](../../security/policy) on how to report secu
 
 ## Credits
 
-- [:author_name](https://github.com/:author_username)
+- [Enrico De Lazzari](https://github.com/enricodelazzari)
 - [All Contributors](../../contributors)
+
+Blender is a registered trademark of the Blender Foundation. This package is not affiliated with or endorsed by the Blender Foundation.
 
 ## License
 
