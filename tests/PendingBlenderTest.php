@@ -90,7 +90,7 @@ it('can disable the python exit code', function () {
 
 it('escapes the command for the shell', function () {
     expect(Blender::open('/my files/scene.blend')->toCommand())
-        ->toBe("/opt/blender/blender --background --disable-autoexec -noaudio '/my files/scene.blend'");
+        ->toBe('/opt/blender/blender --background --disable-autoexec -noaudio '.escapeshellarg('/my files/scene.blend'));
 });
 
 it('runs the process with timeout, environment and working directory', function () {

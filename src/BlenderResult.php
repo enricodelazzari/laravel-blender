@@ -126,7 +126,7 @@ class BlenderResult
                 $traceback[] = $line;
 
                 if ($line !== '' && ! str_starts_with($line, ' ')) {
-                    $errors[] = implode(PHP_EOL, $traceback);
+                    $errors[] = implode("\n", $traceback);
                     $traceback = null;
                 }
 
@@ -145,7 +145,7 @@ class BlenderResult
         }
 
         if ($traceback !== null) {
-            $errors[] = implode(PHP_EOL, $traceback);
+            $errors[] = implode("\n", $traceback);
         }
 
         return array_values(array_unique($errors));
