@@ -106,7 +106,7 @@ it('renders a frame', function () {
         ->run()
         ->throw();
 
-    expect($result->savedFiles())->toBe([$this->directory.'/render/frame_0001.png'])
+    expect($result->savedFiles())->toBe([$this->directory.'/render/frame_0001.png'], $result->output().PHP_EOL.$result->errorOutput())
         ->and($this->directory.'/render/frame_0001.png')->toBeFile();
 });
 
