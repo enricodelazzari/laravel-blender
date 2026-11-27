@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\Facade;
  * @method static \Maize\Blender\PendingBlender render(string $file)
  * @method static \Maize\Blender\PendingBlender conversion(string $input, string $output, array $exportOptions = [], array $importOptions = [])
  * @method static string convert(string $input, string $output, array $exportOptions = [], array $importOptions = [])
+ * @method static \Maize\Blender\PendingBlender thumbnailing(string $input, string $output, int $size = 512, array $options = [])
+ * @method static string thumbnail(string $input, string $output, int $size = 512, array $options = [])
  * @method static array inspect(string $file)
  * @method static string version()
  * @method static bool available()

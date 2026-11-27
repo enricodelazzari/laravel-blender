@@ -136,3 +136,87 @@ it('is macroable and conditionable', function () {
 
     expect($command)->toContain('JPEG', 'BLENDER_WORKBENCH');
 });
+
+it('applies render settings in a generated python step', function () {
+    $command = Blender::render('/files/scene.blend')
+        ->resolution(800, 600, 50)
+        ->samples(32)
+        ->camera('Front')
+        ->transparent()
+        ->denoise(false)
+        ->quality(90)
+        ->viewTransform('Standard', 'None')
+        ->toArray();
+
+    expect(generatedStep($command, 'apply_render_settings'))->toBe([
+        'resolution' => [800, 600, 50],
+        'samples' => 32,
+        'camera' => 'Front',
+        'transparent' => true,
+        'denoise' => false,
+        'quality' => 90,
+        'view_transform' => 'Standard',
+        'look' => 'None',
+        'scene' => null,
+    ]);
+});
+
+it('runs the render settings after the scripts and before rendering', function () {
+    $command = Blender::render('/files/scene.blend')
+        ->samples(4)
+        ->scene('Studio')
+        ->pythonExpression('print(1)')
+        ->withOptions('--log-level')
+        ->toArray();
+
+    $settings = array_key_last(array_filter($command, fn (string $argument) => str_contains($argument, 'apply_render_settings')));
+
+    expect($command[$settings - 1])->toBe('--python-expr')
+        ->and(array_search('print(1)', $command, true))->toBeLessThan($settings)
+        ->and(array_search('--log-level', $command, true))->toBeGreaterThan($settings)
+        ->and(array_search('--render-frame', $command, true))->toBeGreaterThan($settings)
+        ->and(array_slice($command, 4, 6))->toBe(['/files/scene.blend', '--scene', 'Studio', '--python-exit-code', '1', '--python-expr'])
+        ->and(generatedStep($command, 'apply_render_settings'))->toBe(['samples' => 4, 'scene' => 'Studio']);
+});
+
+it('never interpolates setting values into python code', function () {
+    $camera = 'Cam"); import os; os.system("rm -rf /"); ("';
+
+    $step = collect(Blender::render('a.blend')->camera($camera)->toArray())
+        ->first(fn (string $argument) => str_contains($argument, 'apply_render_settings'));
+
+    expect($step)->not->toContain('os.system')
+        ->and(generatedStep([$step], 'apply_render_settings')['camera'])->toBe($camera);
+});
+
+it('does not add a settings step without settings', function () {
+    expect(generatedStep(Blender::render('a.blend')->toArray(), 'apply_render_settings'))->toBeNull()
+        ->and(Blender::render('a.blend')->renderSettings())->toBe([])
+        ->and(Blender::render('a.blend')->samples(2)->renderSettings())->toBe(['samples' => 2]);
+});
+
+it('validates render settings', function () {
+    $blender = Blender::make();
+
+    expect(fn () => $blender->resolution(0, 100))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->resolution(100, 100, 0))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->samples(0))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->camera(''))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->quality(101))->toThrow(InvalidArgumentException::class)
+        ->and($blender->renderSettings())->toBe([]);
+});
+
+it('renders a still image to an exact path', function () {
+    $command = Blender::render('/files/scene.blend')->scene('Studio')->renderStill('/renders/#1.png')->toArray();
+
+    expect($command)->not->toContain('--render-frame')
+        ->and($command[count($command) - 2])->toBe('--python-expr')
+        ->and(generatedStep($command, 'render_still'))->toBe(['path' => '/renders/#1.png', 'scene_name' => 'Studio'])
+        ->and(Blender::render('a.blend')->renderStill('a.png')->frame(2)->toArray())->toContain('--render-frame')
+        ->and(generatedStep(Blender::render('a.blend')->renderStill('a.png')->animation()->toArray(), 'render_still'))->toBeNull();
+});
+
+it('adds the python exit code for generated steps', function () {
+    expect(Blender::open('a.blend')->samples(1)->toArray())->toContain('--python-exit-code')
+        ->and(Blender::open('a.blend')->renderStill('a.png')->toArray())->toContain('--python-exit-code');
+});
