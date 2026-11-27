@@ -221,6 +221,16 @@ class BlenderFake extends Blender
         );
     }
 
+    public function assertThumbnailed(string $input, ?string $output = null): void
+    {
+        PHPUnit::assertNotEmpty(
+            $this->recorded(fn (RecordedInvocation $invocation): bool => $invocation->isThumbnail()
+                && $invocation->input() === $input
+                && ($output === null || $invocation->stillPath() === $output)),
+            "The expected thumbnail of [{$input}] was not rendered.",
+        );
+    }
+
     public function assertScriptRan(string $path): void
     {
         PHPUnit::assertNotEmpty(
@@ -278,6 +288,10 @@ class BlenderFake extends Blender
 
         if ($invocation->isInspection()) {
             return static::result(json: ['scenes' => [], 'objects' => [], 'materials' => []]);
+        }
+
+        if (($still = $invocation->stillPath()) !== null) {
+            return static::result(json: ['output' => $still], savedFiles: [$still]);
         }
 
         return static::result('Blender quit');

@@ -120,3 +120,49 @@ it('fails the info command when blender is missing', function () {
 
     $this->artisan('blender:info')->assertFailed();
 });
+
+it('renders thumbnails of imported files', function () {
+    Process::fake(['*' => Process::result('@@LARAVEL_BLENDER_JSON@@{"output":"/out/chair.png"}')]);
+
+    expect(Blender::thumbnail('/in/chair.fbx', '/out/chair.png', 256, ['elevation' => 40, 'samples' => 8]))->toBe('/out/chair.png');
+
+    Process::assertRan(function (PendingProcess $process) {
+        $command = $process->command;
+
+        return in_array('--factory-startup', $command, true)
+            && in_array(Blender::scriptsPath('thumbnail.py'), $command, true)
+            && array_slice($command, array_search('--', $command, true)) === [
+                '--', '--input=/in/chair.fbx', '--size=256',
+                '--options={"elevation":40,"azimuth":35,"margin":0.08,"lens":50,"engine":"CYCLES","lights":"auto","world_color":null,"import_options":[]}',
+            ]
+            && generatedStep($command, 'apply_render_settings') === ['resolution' => [256, 256, 100], 'samples' => 8, 'transparent' => true, 'scene' => null]
+            && generatedStep($command, 'render_still') === ['path' => '/out/chair.png', 'scene_name' => null];
+    });
+});
+
+it('renders thumbnails of blend files by opening them', function () {
+    $command = Blender::thumbnailing('/in/scene.blend', '/out/scene.jpg', options: ['quality' => 80, 'denoise' => true])->toArray();
+
+    expect($command)->toContain('/in/scene.blend')
+        ->not->toContain('--input')
+        ->and(generatedStep($command, 'apply_render_settings'))->toBe([
+            'resolution' => [512, 512, 100], 'samples' => 16, 'transparent' => false, 'denoise' => true, 'quality' => 80, 'scene' => null,
+        ]);
+});
+
+it('lets fluent render settings override the thumbnail defaults', function () {
+    $command = Blender::thumbnailing('/in/chair.glb', '/out/chair.webp')->samples(64)->transparent(false)->toArray();
+
+    expect(generatedStep($command, 'apply_render_settings'))->toMatchArray(['samples' => 64, 'transparent' => false]);
+});
+
+it('rejects unsupported thumbnail formats', function (string $input, string $output) {
+    Blender::thumbnailing($input, $output);
+})->with([
+    ['model.psd', 'model.png'],
+    ['model.glb', 'model.gif'],
+])->throws(UnsupportedFormat::class);
+
+it('rejects unknown thumbnail options', function () {
+    Blender::thumbnailing('model.glb', 'model.png', options: ['angle' => 10]);
+})->throws(InvalidArgumentException::class, 'Unknown thumbnail options [angle]');

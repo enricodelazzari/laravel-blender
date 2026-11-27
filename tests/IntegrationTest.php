@@ -109,3 +109,96 @@ it('renders a frame', function () {
     expect($result->savedFiles())->toBe([$this->directory.'/render/frame_0001.png'], $result->output().PHP_EOL.$result->errorOutput())
         ->and($this->directory.'/render/frame_0001.png')->toBeFile();
 });
+
+/**
+ * Whether the pixel of a PNG image is fully transparent (null when GD is not available).
+ */
+function transparentPixel(string $path, int $x, int $y): ?bool
+{
+    if (! function_exists('imagecreatefrompng')) {
+        return null;
+    }
+
+    return (imagecolorat(imagecreatefrompng($path), $x, $y) >> 24) === 127;
+}
+
+/**
+ * The PNG color type: 2 for RGB, 6 for RGBA.
+ */
+function pngColorType(string $path): int
+{
+    return ord((string) file_get_contents($path, length: 26)[25]);
+}
+
+it('renders with fluent render settings', function () {
+    $result = Blender::render($this->directory.'/cube.blend')
+        ->engine('CYCLES')
+        ->cyclesDevice('CPU')
+        ->output($this->directory.'/render/frame_####')
+        ->format('PNG')
+        ->resolution(80, 60, 50)
+        ->samples(1)
+        ->denoise(false)
+        ->transparent()
+        ->run()
+        ->throw();
+
+    $image = $this->directory.'/render/frame_0001.png';
+
+    expect($result->savedFiles())->toBe([$image])
+        ->and(array_slice(getimagesize($image), 0, 2))->toBe([40, 30])
+        ->and(pngColorType($image))->toBe(6)
+        ->and(transparentPixel($image, 0, 0))->not->toBeFalse();
+});
+
+it('renders a still image with the requested camera', function () {
+    $output = $this->directory.'/stills/#cube.jpg';
+
+    $result = Blender::render($this->directory.'/cube.blend')
+        ->engine('CYCLES')
+        ->pythonExpression('import bpy; data = bpy.data.cameras.new("Top"); camera = bpy.data.objects.new("Top", data); camera.location = (0, 0, 10); bpy.context.scene.collection.objects.link(camera)')
+        ->camera('Top')
+        ->resolution(32, 24)
+        ->samples(1)
+        ->denoise()
+        ->quality(70)
+        ->renderStill($output)
+        ->run()
+        ->throw();
+
+    expect($result->json('output'))->toBe($output)
+        ->and($result->savedFiles())->toBe([$output])
+        ->and(getimagesize($output))->toMatchArray([0 => 32, 1 => 24, 'mime' => 'image/jpeg']);
+});
+
+it('fails to render with a missing camera', function () {
+    $result = Blender::render($this->directory.'/cube.blend')->camera('Missing')->run();
+
+    expect($result->failed())->toBeTrue()
+        ->and(implode("\n", $result->errors()))->toContain('Camera not found: Missing');
+});
+
+it('renders thumbnails', function (string $format) {
+    $model = Blender::convert($this->directory.'/cube.blend', $this->directory."/cube.{$format}");
+
+    $thumbnail = Blender::thumbnail($model, $this->directory."/thumbs/{$format}.png", 64, ['samples' => 4]);
+
+    expect($thumbnail)->toBe($this->directory."/thumbs/{$format}.png")
+        ->and(array_slice(getimagesize($thumbnail), 0, 2))->toBe([64, 64])
+        ->and(pngColorType($thumbnail))->toBe(6)
+        ->and(transparentPixel($thumbnail, 0, 0))->not->toBeFalse()
+        ->and(transparentPixel($thumbnail, 32, 32))->not->toBeTrue();
+})->with(['glb', 'obj', 'stl', 'blend']);
+
+it('renders thumbnails in other formats', function (string $extension, string $mime) {
+    $thumbnail = Blender::thumbnail($this->directory.'/cube.blend', $this->directory."/thumbs/cube.{$extension}", 48, [
+        'samples' => 2,
+        'elevation' => 60,
+        'azimuth' => -20,
+    ]);
+
+    expect(getimagesize($thumbnail))->toMatchArray([0 => 48, 1 => 48, 'mime' => $mime]);
+})->with([
+    ['jpg', 'image/jpeg'],
+    ['webp', 'image/webp'],
+]);

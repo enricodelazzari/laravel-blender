@@ -41,4 +41,12 @@ final class FakePendingBlender extends PendingBlender
     {
         return $this->file;
     }
+
+    /**
+     * The exact path of the still image this invocation renders, if any.
+     */
+    public function stillPath(): ?string
+    {
+        return $this->still;
+    }
 }

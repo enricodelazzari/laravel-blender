@@ -61,6 +61,18 @@ class PendingBlender
     /** @var array<int, string> */
     protected array $render = [];
 
+    /**
+     * Render settings applied by a generated Python step.
+     *
+     * @var array<string, mixed>
+     */
+    protected array $renderSettings = [];
+
+    /**
+     * Exact path of the image rendered by `renderStill()`.
+     */
+    protected ?string $still = null;
+
     /** @var array<int, string> */
     protected array $arguments = [];
 
@@ -262,6 +274,7 @@ class PendingBlender
         }
 
         $this->render = ['--render-frame', implode(',', array_map('strval', $frames))];
+        $this->still = null;
 
         return $this;
     }
@@ -288,6 +301,116 @@ class PendingBlender
         $render[] = '--render-anim';
 
         $this->render = $render;
+        $this->still = null;
+
+        return $this;
+    }
+
+    /**
+     * Render the current frame and save it to exactly the given path: no frame
+     * number is added and the image format is guessed from the extension
+     * (png, jpg, webp, tiff, exr, ...). Replaces `frame()` and `animation()`.
+     */
+    public function renderStill(string $path): static
+    {
+        $this->still = $path;
+        $this->render = [];
+
+        return $this;
+    }
+
+    /**
+     * Output resolution, in pixels, and its scale percentage.
+     */
+    public function resolution(int $x, int $y, int $percentage = 100): static
+    {
+        if ($x < 1 || $y < 1 || $x > 65536 || $y > 65536) {
+            throw new InvalidArgumentException('The resolution must be between 1 and 65536 pixels.');
+        }
+
+        if ($percentage < 1 || $percentage > 32767) {
+            throw new InvalidArgumentException('The resolution percentage must be between 1 and 32767.');
+        }
+
+        return $this->renderSetting('resolution', [$x, $y, $percentage]);
+    }
+
+    /**
+     * Number of render samples, for both Cycles and EEVEE.
+     */
+    public function samples(int $samples): static
+    {
+        if ($samples < 1) {
+            throw new InvalidArgumentException('The number of samples must be at least 1.');
+        }
+
+        return $this->renderSetting('samples', $samples);
+    }
+
+    /**
+     * Name of the camera object to render from.
+     */
+    public function camera(string $name): static
+    {
+        if ($name === '') {
+            throw new InvalidArgumentException('The camera name cannot be empty.');
+        }
+
+        return $this->renderSetting('camera', $name);
+    }
+
+    /**
+     * Render a transparent background (and store the alpha channel when the format supports it).
+     */
+    public function transparent(bool $enabled = true): static
+    {
+        return $this->renderSetting('transparent', $enabled);
+    }
+
+    /**
+     * Enable or disable Cycles denoising. It stays disabled, with a warning,
+     * when the Blender build has no OpenImageDenoise support.
+     */
+    public function denoise(bool $enabled = true): static
+    {
+        return $this->renderSetting('denoise', $enabled);
+    }
+
+    /**
+     * Quality of lossy output formats (JPEG, WEBP), from 0 to 100.
+     */
+    public function quality(int $quality): static
+    {
+        if ($quality < 0 || $quality > 100) {
+            throw new InvalidArgumentException('The quality must be between 0 and 100.');
+        }
+
+        return $this->renderSetting('quality', $quality);
+    }
+
+    /**
+     * Color management view transform (e.g. "Standard", "Filmic", "AgX") and optional look.
+     */
+    public function viewTransform(string $transform, ?string $look = null): static
+    {
+        $this->renderSetting('view_transform', $transform);
+
+        return $look === null ? $this : $this->renderSetting('look', $look);
+    }
+
+    /**
+     * The render settings set with the fluent methods (resolution, samples, ...).
+     *
+     * @return array<string, mixed>
+     */
+    public function renderSettings(): array
+    {
+        return $this->renderSettings;
+    }
+
+    protected function renderSetting(string $key, mixed $value): static
+    {
+        $this->renderSettings[$key] = $value;
 
         return $this;
     }
@@ -430,11 +553,13 @@ class PendingBlender
             array_push($command, '--threads', (string) $this->threads);
         }
 
-        if ($this->python !== [] && $this->pythonExitCode) {
+        $python = $this->pythonSteps();
+
+        if ($python !== [] && $this->pythonExitCode) {
             array_push($command, '--python-exit-code', '1');
         }
 
-        foreach ($this->python as [$option, $value]) {
+        foreach ($python as [$option, $value]) {
             array_push($command, $option, $value);
         }
 
@@ -450,6 +575,49 @@ class PendingBlender
         }
 
         return $command;
+    }
+
+    /**
+     * The Python steps: the user scripts, then the generated steps applying
+     * the render settings and rendering the still image, if any.
+     *
+     * @return array<int, array{0: string, 1: string}>
+     */
+    protected function pythonSteps(): array
+    {
+        $steps = $this->python;
+
+        if ($this->renderSettings !== []) {
+            $steps[] = ['--python-expr', $this->helperCall('apply_render_settings', [
+                ...$this->renderSettings,
+                'scene' => $this->scene,
+            ])];
+        }
+
+        if ($this->still !== null) {
+            $steps[] = ['--python-expr', $this->helperCall('render_still', [
+                'path' => $this->still,
+                'scene_name' => $this->scene,
+            ])];
+        }
+
+        return $steps;
+    }
+
+    /**
+     * Python code calling a function of the bundled `laravel_blender` module.
+     * Values are passed as base64 encoded JSON, so they are never interpreted as code.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function helperCall(string $function, array $arguments): string
+    {
+        return sprintf(
+            'import base64, sys; sys.path.insert(0, base64.b64decode("%s").decode("utf-8")); import laravel_blender as lb; lb.%s(**lb.decode("%s"))',
+            base64_encode(dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts'),
+            $function,
+            base64_encode(json_encode($arguments, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)),
+        );
     }
 
     /**
