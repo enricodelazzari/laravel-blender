@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender\Exceptions;
 
 use Maize\Blender\BlenderResult;
 
-class BlenderProcessFailed extends BlenderException
+final class BlenderProcessFailed extends BlenderException
 {
     public function __construct(public readonly BlenderResult $result)
     {

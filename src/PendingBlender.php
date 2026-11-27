@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender;
 
 use Closure;
@@ -354,6 +356,7 @@ class PendingBlender
      *
      * @return array<int, string>
      */
+    #[\NoDiscard]
     public function toArray(): array
     {
         $command = [$this->binary, '--background'];
@@ -417,6 +420,7 @@ class PendingBlender
     /**
      * The full command line, escaped for a shell.
      */
+    #[\NoDiscard]
     public function toCommand(): string
     {
         return implode(' ', array_map(
@@ -455,9 +459,10 @@ class PendingBlender
 
     public function pendingProcess(): PendingProcess
     {
-        $process = Process::env(array_merge([
+        $process = Process::env([
             'LARAVEL_BLENDER_SCRIPTS' => dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts',
-        ], $this->environment));
+            ...$this->environment,
+        ]);
 
         $this->timeout === null
             ? $process->forever()

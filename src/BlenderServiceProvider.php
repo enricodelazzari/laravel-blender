@@ -1,13 +1,17 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Maize\Blender;
 
+use Illuminate\Contracts\Foundation\Application;
 use Maize\Blender\Commands\BlenderInfoCommand;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
-class BlenderServiceProvider extends PackageServiceProvider
+final class BlenderServiceProvider extends PackageServiceProvider
 {
+    #[\Override]
     public function configurePackage(Package $package): void
     {
         $package
@@ -16,8 +20,9 @@ class BlenderServiceProvider extends PackageServiceProvider
             ->hasCommand(BlenderInfoCommand::class);
     }
 
+    #[\Override]
     public function packageRegistered(): void
     {
-        $this->app->bind(Blender::class, fn ($app) => new Blender((array) $app['config']->get('blender', [])));
+        $this->app->bind(Blender::class, fn (Application $app): Blender => new Blender((array) $app->make('config')->get('blender', [])));
     }
 }
