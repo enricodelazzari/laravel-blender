@@ -38,7 +38,8 @@ class DiskBlender
         protected string $temporaryDirectory,
     ) {
         [$this->source, $this->sourceName] = $this->resolveDisk($disk);
-        [$this->target, $this->targetName] = [$this->source, $this->sourceName];
+        $this->target = $this->source;
+        $this->targetName = $this->sourceName;
     }
 
     /**

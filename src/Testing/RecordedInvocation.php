@@ -183,7 +183,7 @@ final readonly class RecordedInvocation
      */
     public function matches(string $pattern): bool
     {
-        $candidates = [$this->input(), ...$this->scripts(), ...array_map('basename', $this->scripts()), $this->commandLine()];
+        $candidates = [$this->input(), ...$this->scripts(), ...array_map(basename(...), $this->scripts()), $this->commandLine()];
 
         return array_any(
             array_filter($candidates, is_string(...)),

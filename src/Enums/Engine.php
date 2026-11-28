@@ -32,6 +32,7 @@ enum Engine: string
     {
         $identifier = $engine instanceof self ? $engine->value : $engine;
 
+        // String identifiers on purpose: the EeveeNext case is deprecated and must not be referenced.
         return in_array($identifier, ['BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'], true);
     }
 

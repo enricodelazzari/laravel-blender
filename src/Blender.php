@@ -130,16 +130,8 @@ class Blender
         InvalidArgument::assertNoNullBytes($input, 'input path');
         InvalidArgument::assertNoNullBytes($output, 'output path');
 
-        $inputExtension = $this->extension($input);
-        $outputExtension = $this->extension($output);
-
-        if (! in_array($inputExtension, self::IMPORT_FORMATS, true)) {
-            throw UnsupportedFormat::forExtension($inputExtension, self::IMPORT_FORMATS);
-        }
-
-        if (! in_array($outputExtension, self::EXPORT_FORMATS, true)) {
-            throw UnsupportedFormat::forExtension($outputExtension, self::EXPORT_FORMATS);
-        }
+        $inputExtension = $this->supportedExtension($input, self::IMPORT_FORMATS);
+        $this->supportedExtension($output, self::EXPORT_FORMATS);
 
         $arguments = ['--output' => $output];
 
@@ -185,16 +177,8 @@ class Blender
      */
     public function thumbnailing(string $input, string $output, int $size = 512, array $options = []): PendingBlender
     {
-        $inputExtension = $this->extension($input);
-        $outputExtension = $this->extension($output);
-
-        if (! in_array($inputExtension, self::IMPORT_FORMATS, true)) {
-            throw UnsupportedFormat::forExtension($inputExtension, self::IMPORT_FORMATS);
-        }
-
-        if (! in_array($outputExtension, self::THUMBNAIL_FORMATS, true)) {
-            throw UnsupportedFormat::forExtension($outputExtension, self::THUMBNAIL_FORMATS);
-        }
+        $inputExtension = $this->supportedExtension($input, self::IMPORT_FORMATS);
+        $outputExtension = $this->supportedExtension($output, self::THUMBNAIL_FORMATS);
 
         if ($size < 1) {
             throw new InvalidArgumentException('The thumbnail size must be at least 1 pixel.');
@@ -220,9 +204,14 @@ class Blender
             ]))),
         ];
 
-        $pending = $inputExtension === 'blend'
-            ? $this->script($this->scriptsPath('thumbnail.py'), file: $input)->withArguments($arguments, inline: true)
-            : $this->script($this->scriptsPath('thumbnail.py'))->withArguments(['--input' => $input, ...$arguments], inline: true)->factoryStartup();
+        if ($inputExtension === 'blend') {
+            $pending = $this->script($this->scriptsPath('thumbnail.py'), file: $input)
+                ->withArguments($arguments, inline: true);
+        } else {
+            $pending = $this->script($this->scriptsPath('thumbnail.py'))
+                ->withArguments(['--input' => $input, ...$arguments], inline: true)
+                ->factoryStartup();
+        }
 
         $pending
             ->resolution($size, $size)
@@ -261,15 +250,13 @@ class Blender
     {
         InvalidArgument::assertNoNullBytes($file, 'file path');
 
-        $extension = $this->extension($file);
-
-        if (! in_array($extension, self::IMPORT_FORMATS, true)) {
-            throw UnsupportedFormat::forExtension($extension, self::IMPORT_FORMATS);
+        if ($this->supportedExtension($file, self::IMPORT_FORMATS) === 'blend') {
+            $pending = $this->script($this->scriptsPath('inspect.py'), file: $file);
+        } else {
+            $pending = $this->script($this->scriptsPath('inspect.py'))
+                ->withArguments(['--input' => $file], inline: true)
+                ->factoryStartup();
         }
-
-        $pending = $extension === 'blend'
-            ? $this->script($this->scriptsPath('inspect.py'), file: $file)
-            : $this->script($this->scriptsPath('inspect.py'))->withArguments(['--input' => $file], inline: true)->factoryStartup();
 
         return ConfigValue::stringKeyed($pending->run()->throw()->json());
     }
@@ -362,6 +349,24 @@ class Blender
         $reported = $result->json('output', $output);
 
         return is_string($reported) && $reported !== '' ? $reported : $output;
+    }
+
+    /**
+     * The lowercase extension of the path, which must be one of the given formats.
+     *
+     * @param  array<int, string>  $formats
+     *
+     * @throws UnsupportedFormat
+     */
+    protected function supportedExtension(string $path, array $formats): string
+    {
+        $extension = $this->extension($path);
+
+        if (! in_array($extension, $formats, true)) {
+            throw UnsupportedFormat::forExtension($extension, $formats);
+        }
+
+        return $extension;
     }
 
     protected function extension(string $path): string

@@ -22,9 +22,15 @@ function versionProbe(string $binary = 'blender'): Closure
  */
 function fakeVersions(array $versions): void
 {
-    Process::fake(fn (PendingProcess $process) => is_array($process->command) && ($process->command[1] ?? null) === '--version' && isset($versions[$process->command[0]])
-        ? Process::result($versions[$process->command[0]])
-        : Process::result());
+    Process::fake(function (PendingProcess $process) use ($versions) {
+        $command = $process->command;
+
+        if (is_array($command) && ($command[1] ?? null) === '--version' && isset($versions[$command[0]])) {
+            return Process::result($versions[$command[0]]);
+        }
+
+        return Process::result();
+    });
 }
 
 function engineOf(PendingBlender $pending): string
