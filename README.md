@@ -86,6 +86,9 @@ return [
     // Allow Python scripts embedded in .blend files to run: keep it disabled for untrusted files
     'allow_autoexec' => env('BLENDER_ALLOW_AUTOEXEC', false),
 
+    // Base directory of the temporary working directories used by Blender::disk() (null for the system temp dir)
+    'temporary_directory' => env('BLENDER_TEMPORARY_DIRECTORY', storage_path('app/blender-tmp')),
+
     // Extra environment variables passed to every Blender process
     'environment' => [],
 ];
@@ -296,6 +299,89 @@ $result->json('objects'); // 3
 Python exceptions make the process fail (`--python-exit-code 1` is added automatically, disable it with
 `->pythonExitCode(false)`), and their traceback is available in `$result->errors()` and in the exception
 message thrown by `throw()`.
+
+### Storage disks
+
+Models and renders often live on a [filesystem disk](https://laravel.com/docs/filesystem) (`local`, `s3`, ...).
+`Blender::disk()` takes paths of that disk instead of local paths:
+
+```php
+// Read from and write to the same disk
+Blender::disk('s3')->convert('models/chair.fbx', 'models/chair.glb'); // "models/chair.glb"
+Blender::disk('s3')->thumbnail('models/chair.glb', 'thumbs/chair.png', size: 512); // "thumbs/chair.png"
+
+// Read from one disk and write to another one
+Blender::fromDisk('uploads')
+    ->toDisk('public')
+    ->convert('chairs/chair.blend', 'web/chair.gltf'); // also uploads web/chair.bin and the textures
+
+Blender::disk('s3')->inspect('models/chair.glb');
+
+$result = Blender::fromDisk('s3')
+    ->toDisk('public')
+    ->render('scenes/product.blend')
+    ->engine('CYCLES')
+    ->output('previews/product_####')   // path on the target disk
+    ->format('PNG')
+    ->run()
+    ->throw();
+
+$result->savedFiles(); // ['previews/product_0001.png'], on the public disk
+```
+
+Every operation:
+
+1. creates a unique working directory inside `temporary_directory` (see the config file),
+2. streams the input file from the source disk into it, keeping its path,
+3. runs Blender on the local copies,
+4. streams **every** file Blender wrote to the target disk, keeping its path relative to the output path
+   (a `.gltf` export uploads the `.gltf`, the `.bin` and the textures; a render uploads all the saved frames),
+5. deletes the working directory, also when Blender fails.
+
+If the PHP process itself is killed (for example a queue worker reaching its `timeout`), step 5 never runs and
+the working directory is left behind. Schedule the `blender:prune` command to delete those leftovers:
+
+```php
+// routes/console.php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('blender:prune --hours=6')->hourly();
+```
+
+It only deletes directories created by the package (`blender-` followed by 20 hex characters) that are older
+than `--hours` (24 by default); use `--dry-run` to list them first.
+
+A missing input throws a `Maize\Blender\Exceptions\FileNotFoundOnDisk` exception before Blender is started.
+When the conversion fails nothing is uploaded; when a render fails, the frames saved before the failure are uploaded.
+The render output defaults to `{directory of the file}/{file name}_####`; renders can not be started asynchronously
+with `start()`, run them in a queued job instead. `Blender::disk()` also accepts a `Filesystem` instance.
+
+Only the main file is downloaded. If it references other files, such as textures linked by a `.blend` file
+or the `.bin` of a `.gltf` file, download them with `with()` (files or whole directories): they keep their path
+on the disk, so relative references (`//textures/wood.png`) keep working. Absolute paths stored in the file
+and packed resources are not affected.
+
+```php
+Blender::disk('s3')
+    ->with(['scenes/textures/', 'scenes/hdri/studio.exr'])
+    ->render('scenes/room.blend')
+    ->output('renders/room_####')
+    ->run();
+```
+
+To run your own scripts on files of a disk, use `process()`: it downloads the inputs, gives you the local paths and
+uploads everything written to the output paths.
+
+```php
+use Maize\Blender\Storage\Workspace;
+
+Blender::disk('s3')->process('models/chair.glb', function (Workspace $workspace) {
+    Blender::script(resource_path('blender/thumbnail.py'), [
+        '--input' => $workspace->input('models/chair.glb'),
+        '--output' => $workspace->output('thumbs/chair.png'),
+    ])->run()->throw();
+});
+```
 
 ### Queues
 

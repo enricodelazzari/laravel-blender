@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Maize\Blender\Blender;
 use Maize\Blender\Tests\TestCase;
+use Spatie\TemporaryDirectory\TemporaryDirectory;
 
 uses(TestCase::class)->in(__DIR__);
 
@@ -20,11 +21,10 @@ function requiresBlender(): void
 
 function temporaryDirectory(): string
 {
-    $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.'laravel-blender-'.bin2hex(random_bytes(6));
-
-    mkdir($path, 0777, true);
-
-    return $path;
+    return (new TemporaryDirectory)
+        ->name('laravel-blender-'.bin2hex(random_bytes(6)))
+        ->create()
+        ->path();
 }
 
 /**

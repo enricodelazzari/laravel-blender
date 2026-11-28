@@ -6,6 +6,7 @@ namespace Maize\Blender;
 
 use Illuminate\Contracts\Foundation\Application;
 use Maize\Blender\Commands\BlenderInfoCommand;
+use Maize\Blender\Commands\BlenderPruneCommand;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -17,7 +18,7 @@ final class BlenderServiceProvider extends PackageServiceProvider
         $package
             ->name('laravel-blender')
             ->hasConfigFile('blender')
-            ->hasCommand(BlenderInfoCommand::class);
+            ->hasCommands([BlenderInfoCommand::class, BlenderPruneCommand::class]);
     }
 
     #[\Override]

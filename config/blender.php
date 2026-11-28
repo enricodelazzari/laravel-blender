@@ -66,6 +66,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Temporary directory
+    |--------------------------------------------------------------------------
+    |
+    | Base directory where files of a filesystem disk are downloaded (and
+    | where Blender writes its outputs before they are uploaded) when using
+    | Blender::disk(). Every operation uses its own unique subdirectory,
+    | deleted when the operation ends. Null uses the system temp directory.
+    |
+    */
+
+    'temporary_directory' => env('BLENDER_TEMPORARY_DIRECTORY', storage_path('app/blender-tmp')),
+
+    /*
+    |--------------------------------------------------------------------------
     | Environment variables
     |--------------------------------------------------------------------------
     |

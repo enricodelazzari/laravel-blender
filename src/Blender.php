@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Maize\Blender;
 
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Exceptions\UnsupportedFormat;
+use Maize\Blender\Storage\DiskBlender;
 use Throwable;
 
 class Blender
@@ -261,6 +263,34 @@ class Blender
             : $this->script($this->scriptsPath('inspect.py'))->withArguments(['--input' => $file], inline: true)->factoryStartup();
 
         return (array) $pending->run()->throw()->json();
+    }
+
+    /**
+     * Work with files stored on a Laravel filesystem disk: inputs are read from
+     * it and produced files are written to it (or to the disk given to `toDisk()`).
+     */
+    public function disk(string|Filesystem $disk): DiskBlender
+    {
+        return new DiskBlender($this, $disk, $this->temporaryDirectory());
+    }
+
+    /**
+     * Read the inputs from the given disk. Chain `->toDisk()` to write
+     * the produced files to another disk.
+     */
+    public function fromDisk(string|Filesystem $disk): DiskBlender
+    {
+        return $this->disk($disk);
+    }
+
+    /**
+     * Base directory of the temporary working directories used for disk operations.
+     */
+    public function temporaryDirectory(): string
+    {
+        $directory = $this->config['temporary_directory'] ?? null;
+
+        return is_string($directory) && $directory !== '' ? $directory : sys_get_temp_dir();
     }
 
     /**

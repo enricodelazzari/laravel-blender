@@ -91,7 +91,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6 libegl1
           SERIES=$(echo "${{ matrix.blender }}" | cut -d. -f1,2)
           ARCHIVE="$RUNNER_TEMP/blender.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$ARCHIVE" "https://download.blender.org/release/Blender${SERIES}/blender-${{ matrix.blender }}-linux-x64.tar.xz"
+          FILE="Blender${SERIES}/blender-${{ matrix.blender }}-linux-x64.tar.xz"
+          # download.blender.org may refuse (403) bursts of downloads from CI runners: fall back to official mirrors.
+          for BASE in https://download.blender.org/release https://ftp.nluug.nl/pub/graphics/blender/release https://mirrors.ocf.berkeley.edu/blender/release; do
+            if curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$ARCHIVE" "$BASE/$FILE"; then
+              echo "Downloaded $FILE from $BASE"
+              break
+            fi
+            rm -f "$ARCHIVE"
+          done
+          test -f "$ARCHIVE"
           tar -xJf "$ARCHIVE" -C "$RUNNER_TEMP"
           rm "$ARCHIVE"
           echo "BLENDER_BINARY=$RUNNER_TEMP/blender-${{ matrix.blender }}-linux-x64/blender" >> "$GITHUB_ENV"
