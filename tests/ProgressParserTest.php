@@ -29,18 +29,22 @@ function blender4Animation(): string
 }
 
 /**
- * The same render with the unified logger of Blender 5 (timestamp and category prefixes).
+ * The same render with the unified logger of Blender 5 (timestamp and category prefixes,
+ * and a space after "Fra:"), as printed by Blender 5.3 in CI.
  */
 function blender5Animation(): string
 {
     $frame = fn (int $frame) => <<<OUT
-        00:00.412  render           | Fra:{$frame} Mem:9.71M (Peak 9.71M) | Time:00:00.00 | Mem:0.00M, Peak:0.00M | Scene, ViewLayer | Synchronizing object | Cube
-        00:00.520  render           | Fra:{$frame} Mem:10.63M (Peak 10.63M) | Time:00:00.00 | Mem:1.09M, Peak:1.09M | Scene, ViewLayer | Sample 0/8
-        00:00.533  render           | Fra:{$frame} Mem:10.68M (Peak 10.68M) | Time:00:00.01 | Remaining:00:00.00 | Mem:1.12M, Peak:1.12M | Scene, ViewLayer | Sample 4/8
-        00:00.541  render           | Fra:{$frame} Mem:10.69M (Peak 10.69M) | Time:00:00.02 | Mem:1.12M, Peak:1.12M | Scene, ViewLayer | Sample 8/8
-        00:00.542  render           | Fra:{$frame} Mem:10.69M (Peak 10.69M) | Time:00:00.02 | Mem:1.12M, Peak:1.12M | Scene, ViewLayer | Finished
-        00:00.731  image            | Saved: "/tmp/render/frame_000{$frame}.png"
-        00:00.731  render           | Time: 00:00.19 (Saving: 00:00.18)
+        00:00.371  render           | Rendering frame {$frame}
+        00:00.371  render           | Engine: Cycles
+        00:00.373  render           | Fra: {$frame} | Mem: 0M | Synchronizing object | Cube
+        00:00.374  render           | Fra: {$frame} | Mem: 1M | Updating Scene BVH | Building BVH 0%
+        00:00.374  render           | Fra: {$frame} | Mem: 1M | Sample 0/8
+        00:00.374  render           | Fra: {$frame} | Remaining: 00:00.00 | Mem: 1M | Sample 4/8
+        00:00.375  render           | Fra: {$frame} | Mem: 1M | Sample 8/8
+        00:00.375  render           | Fra: {$frame} | Mem: 1M | Finished
+        00:00.376  render           | Saved: '/tmp/render/frame_000{$frame}.png'
+        00:00.376  render           | Time: 00:00.00 (Saving: 00:00.00)
 
         OUT;
 

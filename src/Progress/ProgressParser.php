@@ -10,6 +10,7 @@ namespace Maize\Blender\Progress;
  * It is fed with the chunks received by the process output callback (stdout
  * and stderr are buffered separately, lines may be split across chunks) and
  * understands the render status lines of Blender 4 (`Fra:12 Mem:... | Sample 64/128`)
+ * and Blender 5 (`00:00.273  render | Fra: 12 | Mem: 1M | Sample 64/128`, note the space after `Fra:`)
  * and the unified logger of Blender 5, which prefixes the same messages with a
  * timestamp and a category and may write them to stderr. Unknown lines are ignored:
  * the parser never throws.
@@ -100,7 +101,7 @@ final class ProgressParser
         if (preg_match('/(?:^|[\s|:])Saved: [\'"](.+?)[\'"]/', $line, $matches) === 1) {
             $saved = $matches[1];
             $this->frameSaved();
-        } elseif (preg_match('/(?:^|[\s|:])Fra:(-?\d+)(?=\s|\||$)/', $line, $matches) === 1) {
+        } elseif (preg_match('/(?:^|[\s|:])Fra:\s*(-?\d+)(?=\s|\||$)/', $line, $matches) === 1) {
             $this->frameStatus((int) $matches[1], $line);
         } else {
             return null;
