@@ -7,6 +7,7 @@ namespace Maize\Blender;
 use Illuminate\Contracts\Foundation\Application;
 use Maize\Blender\Commands\BlenderInfoCommand;
 use Maize\Blender\Commands\BlenderPruneCommand;
+use Spatie\LaravelPackageTools\Commands\InstallCommand;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -18,7 +19,11 @@ final class BlenderServiceProvider extends PackageServiceProvider
         $package
             ->name('laravel-blender')
             ->hasConfigFile('blender')
-            ->hasCommands([BlenderInfoCommand::class, BlenderPruneCommand::class]);
+            ->hasCommands([BlenderInfoCommand::class, BlenderPruneCommand::class])
+            ->hasInstallCommand(fn (InstallCommand $command) => $command
+                ->publishConfigFile()
+                ->askToStarRepoOnGitHub('maize-tech/laravel-blender')
+                ->endWith(fn (InstallCommand $command) => $command->call('blender:info')));
     }
 
     #[\Override]
