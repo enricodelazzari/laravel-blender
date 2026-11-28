@@ -148,13 +148,16 @@ it('reports the render progress and fires the events', function () {
     $sorted = $percents;
     sort($sorted);
 
-    expect($percents)->toBe($sorted, $output)
-        ->and(end($percents))->toBe(100.0)
-        ->and(collect($reported)->pluck('frame')->filter()->unique()->values()->all())->toBe([1, 2])
-        ->and(collect($reported)->pluck('totalFrames')->unique()->all())->toBe([2])
-        ->and(collect($reported)->contains(fn (RenderProgress $progress) => $progress->samplesTotal === 8 && $progress->samplesDone === 8))->toBeTrue()
-        ->and(slashes(array_values($saved)))->toBe(slashes($result->savedFiles()))
-        ->and(array_keys($saved))->toBe([1, 2])
+    // On failure, show what Blender printed and what was parsed (log formats differ between Blender versions).
+    $debug = json_encode(array_map(fn (RenderProgress $progress) => [$progress->frame, $progress->percent, $progress->samplesDone, $progress->samplesTotal, $progress->line], $reported)).PHP_EOL.$output;
+
+    expect($percents)->toBe($sorted, $debug)
+        ->and(end($percents))->toBe(100.0, $debug)
+        ->and(collect($reported)->pluck('frame')->filter()->unique()->values()->all())->toBe([1, 2], $debug)
+        ->and(collect($reported)->pluck('totalFrames')->unique()->all())->toBe([2], $debug)
+        ->and(collect($reported)->contains(fn (RenderProgress $progress) => $progress->samplesTotal === 8 && $progress->samplesDone === 8))->toBeTrue($debug)
+        ->and(slashes(array_values($saved)))->toBe(slashes($result->savedFiles()), $debug)
+        ->and(array_keys($saved))->toBe([1, 2], $debug)
         ->and($output)->toContain('Fra:2');
 
     Event::assertDispatched(BlenderStarted::class);
