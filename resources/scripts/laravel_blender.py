@@ -132,6 +132,16 @@ def scene(name=None):
     return found
 
 
+def engine_identifier(engine):
+    """
+    The identifier of a render engine in this Blender version: EEVEE is named
+    BLENDER_EEVEE before 4.2 and since 5.0, BLENDER_EEVEE_NEXT from 4.2 up to 4.5.
+    """
+    if engine in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
+        return "BLENDER_EEVEE_NEXT" if (4, 2) <= bpy.app.version[:2] < (5, 0) else "BLENDER_EEVEE"
+    return engine
+
+
 def warn(message):
     print("Warning: laravel-blender: %s" % message)
     sys.stdout.flush()

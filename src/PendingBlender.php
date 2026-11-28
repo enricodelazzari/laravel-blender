@@ -13,7 +13,9 @@ use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
+use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\InvalidArgument;
+use Maize\Blender\Support\VersionCache;
 
 /**
  * Fluent builder for a single headless Blender invocation.
@@ -42,6 +44,13 @@ class PendingBlender
     protected bool $audio = false;
 
     protected ?string $engine = null;
+
+    /**
+     * Version of the binary, when known in advance (or a callback receiving the binary).
+     *
+     * @var string|(Closure(string): string)|null
+     */
+    protected string|Closure|null $blenderVersion = null;
 
     protected ?string $scene = null;
 
@@ -157,11 +166,65 @@ class PendingBlender
         return $this;
     }
 
+    /**
+     * The render engine. EEVEE (`Engine::Eevee`, `BLENDER_EEVEE` or `BLENDER_EEVEE_NEXT`)
+     * is emitted with the identifier of the Blender version in use, detected when
+     * the command is built (see `usingVersion()`).
+     */
     public function engine(Engine|string $engine): static
     {
         $this->engine = $engine instanceof Engine ? $engine->value : $engine;
 
         return $this;
+    }
+
+    /**
+     * Declare the version of the Blender binary (e.g. "4.2.3"), or a callback receiving
+     * the binary and returning it, instead of detecting it by running `blender --version`.
+     *
+     * @param  string|(Closure(string): string)|null  $version
+     */
+    public function usingVersion(string|Closure|null $version): static
+    {
+        $this->blenderVersion = $version;
+
+        return $this;
+    }
+
+    /**
+     * The version of the Blender binary this invocation runs (e.g. "4.2.3"):
+     * the one given to `usingVersion()` or the detected one, cached in memory per binary.
+     *
+     * @throws BlenderException When the version cannot be detected.
+     */
+    public function blenderVersion(): string
+    {
+        if ($this->blenderVersion instanceof Closure) {
+            return ($this->blenderVersion)($this->binary);
+        }
+
+        return $this->blenderVersion ?? VersionCache::remember($this->binary, fn (): string => $this->detectVersion());
+    }
+
+    /**
+     * Run `blender --version`, without the process customizations of this invocation.
+     */
+    protected function detectVersion(): string
+    {
+        $pending = clone $this;
+        $pending->processCallbacks = [];
+
+        $result = $pending->timeout(60)->pendingProcess()->run([$this->binary, '--version']);
+
+        if (! $result->successful() || preg_match('/Blender\s+(\d+\.\d+(?:\.\d+)?)/', $result->output(), $matches) !== 1) {
+            throw new BlenderException(sprintf(
+                'Unable to detect the Blender version using the binary [%s]. %s',
+                $this->binary,
+                trim($result->errorOutput() ?: $result->output()),
+            ));
+        }
+
+        return $matches[1];
     }
 
     public function scene(string $scene): static
@@ -534,7 +597,7 @@ class PendingBlender
         }
 
         if ($this->engine !== null) {
-            array_push($command, '--engine', $this->engine);
+            array_push($command, '--engine', $this->engineIdentifier($this->engine));
         }
 
         if ($this->output !== null) {
@@ -575,6 +638,23 @@ class PendingBlender
         }
 
         return $command;
+    }
+
+    /**
+     * The engine identifier accepted by the binary: the version is detected only for EEVEE.
+     * When it cannot be detected the engine is passed as given, and Blender reports the error.
+     */
+    protected function engineIdentifier(string $engine): string
+    {
+        if (! Engine::isEevee($engine)) {
+            return $engine;
+        }
+
+        try {
+            return Engine::identifierFor($engine, $this->blenderVersion());
+        } catch (BlenderException) {
+            return $engine;
+        }
     }
 
     /**

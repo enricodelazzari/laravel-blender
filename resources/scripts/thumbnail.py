@@ -41,7 +41,7 @@ view_layer = bpy.context.view_layer
 render = scene.render
 
 # Engine: Cycles on the CPU works on servers without GPU or display.
-engine = options.get("engine") or "CYCLES"
+engine = laravel_blender.engine_identifier(options.get("engine") or "CYCLES")
 render.engine = engine
 if engine == "CYCLES":
     scene.cycles.device = "CPU"

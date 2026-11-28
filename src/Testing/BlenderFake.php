@@ -137,7 +137,9 @@ class BlenderFake extends Blender
      */
     public function handle(PendingBlender $pending, ?callable $output = null, bool $async = false): BlenderResult
     {
-        $invocation = new RecordedInvocation($pending, $async);
+        // Record a snapshot, with the version pinned: later changes to the pending invocation
+        // or to the fake version do not alter what was run.
+        $invocation = new RecordedInvocation((clone $pending)->usingVersion($pending->blenderVersion()), $async);
         $this->recorded[] = $invocation;
 
         $result = $this->resultFor($invocation);

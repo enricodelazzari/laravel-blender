@@ -35,6 +35,15 @@ final class FakePendingBlender extends PendingBlender
     }
 
     /**
+     * The version given to `usingVersion()`, or the fake version (see {@see BlenderFake::fakeVersion()}).
+     */
+    #[\Override]
+    public function blenderVersion(): string
+    {
+        return $this->blenderVersion === null ? $this->fake->version() : parent::blenderVersion();
+    }
+
+    /**
      * The main file this invocation opens, if any.
      */
     public function file(): ?string

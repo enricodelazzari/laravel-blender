@@ -72,7 +72,7 @@ it('renders the start frame by default', function () {
 });
 
 it('accepts string engines, formats and cycles devices', function () {
-    $command = Blender::make()->engine('BLENDER_EEVEE_NEXT')->format('jpeg')->cyclesDevice('optix+cpu')->toArray();
+    $command = Blender::make()->usingVersion('4.2.0')->engine('BLENDER_EEVEE_NEXT')->format('jpeg')->cyclesDevice('optix+cpu')->toArray();
 
     expect($command)
         ->toContain('BLENDER_EEVEE_NEXT', 'JPEG')
