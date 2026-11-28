@@ -256,7 +256,7 @@ it('renders a video to an exact path', function (string $extension, string $code
             'height' => 24,
         ])
         ->and(file_get_contents($output, length: $offset + strlen($signature)))->toEndWith($signature)
-        ->and(end($progress)->percent)->toBe(100.0)
+        ->and(end($progress)->percent)->toBe(100.0, $result->output().$result->errorOutput())
         ->and(end($progress)->framesCompleted)->toBe(3);
 })->with([
     'mp4' => ['mp4', 'H264', 'ftyp', 4],
