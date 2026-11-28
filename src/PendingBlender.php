@@ -364,21 +364,13 @@ class PendingBlender
     {
         $render = [];
 
-        if ($start !== null) {
-            array_push($render, '--frame-start', (string) $start);
+        foreach (['--frame-start' => $start, '--frame-end' => $end, '--frame-jump' => $step] as $option => $value) {
+            if ($value !== null) {
+                array_push($render, $option, (string) $value);
+            }
         }
 
-        if ($end !== null) {
-            array_push($render, '--frame-end', (string) $end);
-        }
-
-        if ($step !== null) {
-            array_push($render, '--frame-jump', (string) $step);
-        }
-
-        $render[] = '--render-anim';
-
-        $this->render = $render;
+        $this->render = [...$render, '--render-anim'];
         $this->still = null;
 
         return $this;
@@ -783,7 +775,7 @@ class PendingBlender
     {
         return sprintf(
             'import base64, sys; sys.path.insert(0, base64.b64decode("%s").decode("utf-8")); import laravel_blender as lb; lb.%s(**lb.decode("%s"))',
-            base64_encode(dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts'),
+            base64_encode(self::scriptsDirectory()),
             $function,
             base64_encode(json_encode($arguments, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)),
         );
@@ -796,6 +788,14 @@ class PendingBlender
     protected static function positionalPath(string $path): string
     {
         return str_starts_with($path, '-') ? '.'.DIRECTORY_SEPARATOR.$path : $path;
+    }
+
+    /**
+     * Directory of the bundled Python scripts (the `laravel_blender` module).
+     */
+    private static function scriptsDirectory(): string
+    {
+        return dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts';
     }
 
     /**
@@ -885,14 +885,16 @@ class PendingBlender
         $workingDirectory = $this->workingDirectory ?? getcwd();
 
         $process = Process::env([
-            'LARAVEL_BLENDER_SCRIPTS' => dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts',
+            'LARAVEL_BLENDER_SCRIPTS' => self::scriptsDirectory(),
             ...($workingDirectory !== false ? ['PWD' => $workingDirectory] : []),
             ...$this->environment,
         ]);
 
-        $this->timeout === null
-            ? $process->forever()
-            : $process->timeout($this->timeout);
+        if ($this->timeout === null) {
+            $process->forever();
+        } else {
+            $process->timeout($this->timeout);
+        }
 
         if ($this->workingDirectory !== null) {
             $process->path($this->workingDirectory);

@@ -22,7 +22,7 @@ composer analyse   # PHPStan
 
 ## Conventions
 
-- PHP 8.5+ and Laravel 13+ only; `declare(strict_types=1)` everywhere.
+- PHP 8.5+ and Laravel 13+ only; `declare(strict_types=1)` everywhere except `config/blender.php`, which is published into applications.
 - Read configuration and option arrays through `Maize\Blender\Support\ConfigValue`, never with blind casts.
 - Every public method of `Maize\Blender\Blender` needs a matching `@method` on the facade (enforced by `tests/FacadeTest.php`).
 - Values passed to Blender must never be read as options and never be interpolated into Python code: pass them as script arguments (`--name=value`) or base64 encoded JSON.

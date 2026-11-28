@@ -61,9 +61,11 @@ it('emits the render arguments in the order blender expects', function () {
 });
 
 it('renders animations', function () {
-    expect(Blender::open('a.blend')->animation(10, 20, 2)->toArray())
+    $command = Blender::open('a.blend')->animation(10, 20, 2)->toArray();
+
+    expect($command)
         ->toContain('--frame-start', '--frame-end', '--frame-jump', '--render-anim')
-        ->and(array_slice(Blender::open('a.blend')->animation(10, 20, 2)->toArray(), -7))
+        ->and(array_slice($command, -7))
         ->toBe(['--frame-start', '10', '--frame-end', '20', '--frame-jump', '2', '--render-anim']);
 });
 
