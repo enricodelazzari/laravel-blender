@@ -11,6 +11,7 @@ use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Exceptions\UnsupportedFormat;
 use Maize\Blender\Storage\DiskBlender;
+use Maize\Blender\Support\VersionCache;
 use Throwable;
 
 class Blender
@@ -295,20 +296,25 @@ class Blender
 
     /**
      * The installed Blender version (e.g. "4.2.3").
+     *
+     * It is detected by running `blender --version` once and cached in memory for the
+     * whole PHP process (queue workers, Octane), per binary: replacing or upgrading
+     * the executable invalidates it. Failures are not cached.
+     *
+     * @throws BlenderException When the version cannot be detected.
      */
     public function version(): string
     {
-        $result = $this->make()->timeout(60)->pendingProcess()->run([$this->binary(), '--version']);
+        return $this->make()->blenderVersion();
+    }
 
-        if (! $result->successful() || preg_match('/Blender\s+(\d+\.\d+(?:\.\d+)?)/', $result->output(), $matches) !== 1) {
-            throw new BlenderException(sprintf(
-                'Unable to detect the Blender version using the binary [%s]. %s',
-                $this->binary(),
-                trim($result->errorOutput() ?: $result->output()),
-            ));
-        }
-
-        return $matches[1];
+    /**
+     * Forget the cached Blender version of the given binary, or of every binary,
+     * so that the next call to `version()` runs `blender --version` again.
+     */
+    public static function flushVersionCache(?string $binary = null): void
+    {
+        VersionCache::flush($binary);
     }
 
     /**

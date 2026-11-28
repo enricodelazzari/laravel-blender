@@ -61,8 +61,8 @@ Publish the config file and check that Blender can be executed:
 php artisan blender:install
 ```
 
-You can check the installation again at any time with `php artisan blender:info`,
-or publish the config file alone with:
+You can check the installation again at any time with `php artisan blender:info`
+(`--fresh` to detect the version again), or publish the config file alone with:
 
 ```bash
 php artisan vendor:publish --tag="laravel-blender-config"
@@ -116,7 +116,7 @@ Blender::render($blendFile)->animation(start: 1, end: 120, step: 2)->run();
 // Full control
 $result = Blender::render($blendFile)
     ->scene('Studio')
-    ->engine(Engine::Cycles)            // or Engine::EeveeNext, Engine::Workbench, ...
+    ->engine(Engine::Cycles)            // or Engine::Eevee, Engine::Workbench, ...
     ->cyclesDevice('OPTIX')             // CPU, CUDA, OPTIX, HIP, ONEAPI, METAL (append +CPU to combine)
     ->output('/renders/studio_####')    // "#" is replaced by the frame number
     ->format(OutputFormat::Png)
@@ -133,6 +133,11 @@ $result->output();       // raw stdout
 Blender processes its command line arguments in order (for example `--render-output` is ignored when it comes
 after `--render-frame`): the builder always emits them in the right sequence, regardless of the order
 in which you call the methods. Inspect the generated command with `toArray()` or `toCommand()`.
+
+EEVEE is named `BLENDER_EEVEE` before Blender 4.2 and since 5.0, `BLENDER_EEVEE_NEXT` from 4.2 up to 4.5:
+`Engine::Eevee` (as well as the deprecated `Engine::EeveeNext` and both strings) is emitted with the identifier
+of the binary in use. Its version is detected only for EEVEE, when the command is built; skip the detection
+with `->usingVersion('4.2.3')`.
 
 ### Render settings
 
@@ -239,7 +244,8 @@ Blender::thumbnailing('/models/city.usdz', '/thumbs/city.webp', 1024)
 ```
 
 The output format is guessed from the extension: `png`, `jpg`/`jpeg` or `webp`. The background is transparent,
-except for JPEG images (set the `transparent` option to change it). Other options: `engine` (default `CYCLES`),
+except for JPEG images (set the `transparent` option to change it). Other options: `engine` (default `CYCLES`,
+EEVEE is mapped to the name used by the Blender version),
 `denoise`, `lights` (`'auto'`, `true` to always add lights, `false` to never add them), `world_color`
 (`[r, g, b]` ambient light, used when the scene has no world) and `import_options`.
 
@@ -449,6 +455,11 @@ Blender::make()                       // nothing opened
 ```
 
 Both `Blender` and the pending invocation are macroable.
+
+`Blender::version()` (also used by `available()` and to pick the EEVEE identifier) runs `blender --version` once
+per binary and caches the result in memory for the whole PHP process, so queue workers and Octane do not spawn
+it again: replacing or upgrading the executable invalidates it, failures are never cached, and
+`Blender::flushVersionCache()` forgets it.
 
 ## Security
 

@@ -24,6 +24,7 @@ use Maize\Blender\Testing\BlenderFake;
  * @method static \Maize\Blender\Storage\DiskBlender fromDisk(string|\Illuminate\Contracts\Filesystem\Filesystem $disk)
  * @method static string temporaryDirectory()
  * @method static string version()
+ * @method static void flushVersionCache(?string $binary = null)
  * @method static bool available()
  * @method static string binary()
  * @method static string scriptsPath(string $script = '')
