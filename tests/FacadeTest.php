@@ -14,7 +14,8 @@ function facadeDocumentedMethods(): array
 {
     $docblock = (string) (new ReflectionClass(BlenderFacade::class))->getDocComment();
 
-    preg_match_all('/@method\s+static\s+\S+\s+(\w+)\(/', $docblock, $matches);
+    // The method name is the identifier right before the first "(" (return types may contain spaces, e.g. array<string, mixed>).
+    preg_match_all('/@method\s+static\s+[^(\n]*?(\w+)\(/', $docblock, $matches);
 
     return $matches[1];
 }

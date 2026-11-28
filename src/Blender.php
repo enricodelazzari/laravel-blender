@@ -11,6 +11,7 @@ use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Exceptions\UnsupportedFormat;
 use Maize\Blender\Storage\DiskBlender;
+use Maize\Blender\Support\ConfigValue;
 use Maize\Blender\Support\VersionCache;
 use Throwable;
 
@@ -172,7 +173,7 @@ class Blender
     {
         $result = $this->conversion($input, $output, $exportOptions, $importOptions)->run()->throw();
 
-        return (string) $result->json('output', $output);
+        return $this->outputPath($result, $output);
     }
 
     /**
@@ -223,13 +224,20 @@ class Blender
             ? $this->script($this->scriptsPath('thumbnail.py'), file: $input)->withArguments($arguments, inline: true)
             : $this->script($this->scriptsPath('thumbnail.py'))->withArguments(['--input' => $input, ...$arguments], inline: true)->factoryStartup();
 
-        return $pending
+        $pending
             ->resolution($size, $size)
-            ->samples((int) $options['samples'])
-            ->transparent((bool) $options['transparent'])
-            ->when($options['denoise'] !== null, fn (PendingBlender $pending) => $pending->denoise((bool) $options['denoise']))
-            ->when($options['quality'] !== null, fn (PendingBlender $pending) => $pending->quality((int) $options['quality']))
-            ->renderStill($output);
+            ->samples(ConfigValue::int($options, 'samples', 16))
+            ->transparent(ConfigValue::bool($options, 'transparent', true));
+
+        if (($denoise = ConfigValue::nullableBool($options, 'denoise')) !== null) {
+            $pending->denoise($denoise);
+        }
+
+        if (($quality = ConfigValue::nullableInt($options, 'quality')) !== null) {
+            $pending->quality($quality);
+        }
+
+        return $pending->renderStill($output);
     }
 
     /**
@@ -241,7 +249,7 @@ class Blender
     {
         $result = $this->thumbnailing($input, $output, $size, $options)->run()->throw();
 
-        return (string) $result->json('output', $output);
+        return $this->outputPath($result, $output);
     }
 
     /**
@@ -263,7 +271,7 @@ class Blender
             ? $this->script($this->scriptsPath('inspect.py'), file: $file)
             : $this->script($this->scriptsPath('inspect.py'))->withArguments(['--input' => $file], inline: true)->factoryStartup();
 
-        return (array) $pending->run()->throw()->json();
+        return ConfigValue::stringKeyed($pending->run()->throw()->json());
     }
 
     /**
@@ -333,7 +341,7 @@ class Blender
 
     public function binary(): string
     {
-        return (string) ($this->config['binary'] ?? 'blender');
+        return ConfigValue::string($this->config, 'binary', 'blender');
     }
 
     /**
@@ -344,6 +352,16 @@ class Blender
         $path = dirname(__DIR__).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'scripts';
 
         return $script === '' ? $path : $path.DIRECTORY_SEPARATOR.$script;
+    }
+
+    /**
+     * The output path reported by a bundled script, falling back to the requested one.
+     */
+    protected function outputPath(BlenderResult $result, string $output): string
+    {
+        $reported = $result->json('output', $output);
+
+        return is_string($reported) && $reported !== '' ? $reported : $output;
     }
 
     protected function extension(string $path): string

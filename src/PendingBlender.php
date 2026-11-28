@@ -15,6 +15,7 @@ use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\InvalidArgument;
+use Maize\Blender\Support\ConfigValue;
 use Maize\Blender\Support\VersionCache;
 
 /**
@@ -103,12 +104,12 @@ class PendingBlender
      */
     public function __construct(array $config = [])
     {
-        $this->binary = (string) ($config['binary'] ?? 'blender');
-        $this->timeout = isset($config['timeout']) && $config['timeout'] !== '' ? (int) $config['timeout'] : null;
-        $this->threads = isset($config['threads']) && $config['threads'] !== '' ? (int) $config['threads'] : null;
-        $this->factoryStartup = (bool) ($config['factory_startup'] ?? false);
-        $this->allowAutoexec = (bool) ($config['allow_autoexec'] ?? false);
-        $this->environment = (array) ($config['environment'] ?? []);
+        $this->binary = ConfigValue::string($config, 'binary', 'blender');
+        $this->timeout = ConfigValue::nullableInt($config, 'timeout');
+        $this->threads = ConfigValue::nullableInt($config, 'threads');
+        $this->factoryStartup = ConfigValue::bool($config, 'factory_startup', false);
+        $this->allowAutoexec = ConfigValue::bool($config, 'allow_autoexec', false);
+        $this->environment = ConfigValue::environment($config, 'environment');
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Maize\Blender\Commands;
 use Illuminate\Console\Command;
 use Maize\Blender\Blender;
 use Maize\Blender\Exceptions\BlenderException;
+use Maize\Blender\Support\ConfigValue;
 
 final class BlenderInfoCommand extends Command
 {
@@ -32,10 +33,14 @@ final class BlenderInfoCommand extends Command
 
         $this->components->twoColumnDetail('Binary', $blender->binary());
         $this->components->twoColumnDetail('Version', $version);
-        $this->components->twoColumnDetail('Timeout', ($timeout = config('blender.timeout')) ? $timeout.'s' : 'none');
-        $this->components->twoColumnDetail('Threads', (string) (config('blender.threads') ?: 'all'));
-        $this->components->twoColumnDetail('Factory startup', config('blender.factory_startup') ? 'yes' : 'no');
-        $this->components->twoColumnDetail('Auto-exec scripts', config('blender.allow_autoexec') ? '<fg=yellow>enabled</>' : 'disabled');
+        $config = ConfigValue::stringKeyed(config('blender'));
+        $timeout = ConfigValue::nullableInt($config, 'timeout');
+        $threads = ConfigValue::nullableInt($config, 'threads');
+
+        $this->components->twoColumnDetail('Timeout', $timeout ? $timeout.'s' : 'none');
+        $this->components->twoColumnDetail('Threads', $threads ? (string) $threads : 'all');
+        $this->components->twoColumnDetail('Factory startup', ConfigValue::bool($config, 'factory_startup', false) ? 'yes' : 'no');
+        $this->components->twoColumnDetail('Auto-exec scripts', ConfigValue::bool($config, 'allow_autoexec', false) ? '<fg=yellow>enabled</>' : 'disabled');
 
         return self::SUCCESS;
     }
