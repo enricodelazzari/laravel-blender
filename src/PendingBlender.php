@@ -11,9 +11,11 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Traits\Conditionable;
 use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
+use Maize\Blender\Concurrency\ConcurrencyLimit;
 use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
 use Maize\Blender\Exceptions\BlenderException;
+use Maize\Blender\Exceptions\ConcurrencyLimitReached;
 use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Progress\FrameCount;
 use Maize\Blender\Progress\RenderProgress;
@@ -108,6 +110,8 @@ class PendingBlender
     /** @var array<int, Closure(string, RenderProgress): mixed> */
     protected array $frameSavedCallbacks = [];
 
+    protected ConcurrencyLimit $concurrency;
+
     /**
      * @param  array<string, mixed>  $config
      */
@@ -119,6 +123,7 @@ class PendingBlender
         $this->factoryStartup = ConfigValue::bool($config, 'factory_startup', false);
         $this->allowAutoexec = ConfigValue::bool($config, 'allow_autoexec', false);
         $this->environment = ConfigValue::environment($config, 'environment');
+        $this->concurrency = ConcurrencyLimit::fromConfig($config);
     }
 
     /**
@@ -603,6 +608,56 @@ class PendingBlender
     }
 
     /**
+     * Maximum number of Blender processes running at the same time (null for no limit),
+     * overriding the `concurrency.limit` config. Slots are shared by every invocation:
+     * use the same limit everywhere.
+     */
+    public function concurrencyLimit(?int $limit): static
+    {
+        $this->concurrency = $this->concurrency->withLimit($limit);
+
+        return $this;
+    }
+
+    /**
+     * Run without waiting for (or taking) a concurrency slot.
+     */
+    public function withoutConcurrencyLimit(): static
+    {
+        return $this->concurrencyLimit(null);
+    }
+
+    /**
+     * Seconds to wait for a free concurrency slot before throwing
+     * a {@see ConcurrencyLimitReached} exception (0 to try once).
+     */
+    public function waitForSlot(int $seconds): static
+    {
+        $this->concurrency = $this->concurrency->withWait($seconds);
+
+        return $this;
+    }
+
+    /**
+     * Run only when no other Blender process is running (it takes every concurrency slot),
+     * e.g. for a render that needs all the memory. Has no effect without a concurrency limit.
+     */
+    public function exclusive(bool $exclusive = true): static
+    {
+        $this->concurrency = $this->concurrency->withExclusive($exclusive);
+
+        return $this;
+    }
+
+    /**
+     * The concurrency settings of this invocation.
+     */
+    public function concurrency(): ConcurrencyLimit
+    {
+        return $this->concurrency;
+    }
+
+    /**
      * The full command line, as an array of arguments.
      *
      * @return array<int, string>
@@ -758,24 +813,44 @@ class PendingBlender
     /**
      * Run Blender and wait for it to finish.
      *
+     * With a concurrency limit, it first waits for a free slot: the events
+     * ({@see Events\BlenderStarted} and the finished/failed ones) are fired once it runs.
+     *
      * @param  (callable(string, string): mixed)|null  $output  Receives the output type ("out"/"err") and the buffer, in real time.
+     *
+     * @throws ConcurrencyLimitReached When no slot became available in time.
      */
     public function run(?callable $output = null): BlenderResult
     {
-        return $this->observer($output)->run(
-            fn (?callable $output): BlenderResult => new BlenderResult($this->pendingProcess()->run($this->toArray(), $output)),
+        $command = $this->toArray();
+
+        return $this->concurrency->run(
+            fn (): BlenderResult => $this->observer($output)->run(
+                fn (?callable $output): BlenderResult => new BlenderResult($this->pendingProcess()->run($command, $output)),
+            ),
+            $this->timeout,
         );
     }
 
     /**
      * Start Blender asynchronously. The finished and failed events are fired by `wait()` on the returned process.
      *
+     * With a concurrency limit, it first waits for a free slot, held until the process
+     * ends: call `wait()` (or check `running()`) on the returned process to release it.
+     *
      * @param  (callable(string, string): mixed)|null  $output
+     *
+     * @throws ConcurrencyLimitReached When no slot became available in time.
      */
     public function start(?callable $output = null): InvokedProcess
     {
-        return $this->observer($output)->start(
-            fn (?callable $output): InvokedProcess => $this->pendingProcess()->start($this->toArray(), $output),
+        $command = $this->toArray();
+
+        return $this->concurrency->start(
+            fn (): InvokedProcess => $this->observer($output)->start(
+                fn (?callable $output): InvokedProcess => $this->pendingProcess()->start($command, $output),
+            ),
+            $this->timeout,
         );
     }
 

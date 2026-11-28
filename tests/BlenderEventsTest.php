@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Process;
 use Maize\Blender\BlenderResult;
+use Maize\Blender\Concurrency\SlotPool;
 use Maize\Blender\Events\BlenderFailed;
 use Maize\Blender\Events\BlenderFinished;
 use Maize\Blender\Events\BlenderStarted;
 use Maize\Blender\Exceptions\BlenderProcessFailed;
+use Maize\Blender\Exceptions\ConcurrencyLimitReached;
 use Maize\Blender\Facades\Blender;
 use Maize\Blender\Progress\RenderProgress;
 use Maize\Blender\Support\ObservedProcess;
@@ -299,4 +302,39 @@ it('reports the progress of a real process started asynchronously', function () 
         ->and($result->savedFiles())->toBe(['/renders/frame_0001.png']);
 
     Event::assertDispatched(BlenderFinished::class, fn (BlenderFinished $event) => $event->savedFiles === ['/renders/frame_0001.png']);
+});
+
+it('fires the events once a concurrency slot is acquired', function () {
+    config()->set('blender.concurrency', ['limit' => 1, 'store' => 'array', 'wait' => 0]);
+    Event::fake();
+    Process::fake(['*' => Process::result("Saved: '/renders/frame_0001.png'")]);
+
+    $result = Blender::render('scene.blend')->run();
+
+    expect($result->savedFiles())->toBe(['/renders/frame_0001.png']);
+
+    Event::assertDispatched(BlenderStarted::class);
+    Event::assertDispatched(BlenderFinished::class);
+
+    // The slot is released after the run: a second invocation does not wait.
+    Blender::render('scene.blend')->run();
+
+    Event::assertDispatchedTimes(BlenderFinished::class, 2);
+});
+
+it('does not fire the events when no concurrency slot is available', function () {
+    config()->set('blender.concurrency', ['limit' => 1, 'store' => 'array', 'wait' => 0]);
+    Event::fake();
+    Process::fake();
+
+    $held = Cache::store('array')->lock(SlotPool::SLOT_LOCK.'0', 60);
+    expect($held->get())->toBeTrue();
+
+    expect(fn () => Blender::render('scene.blend')->run())
+        ->toThrow(ConcurrencyLimitReached::class);
+
+    Event::assertNotDispatched(BlenderStarted::class);
+    Process::assertNothingRan();
+
+    $held->release();
 });
