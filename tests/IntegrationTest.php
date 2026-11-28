@@ -158,7 +158,7 @@ it('reports the render progress and fires the events', function () {
         ->and(collect($reported)->contains(fn (RenderProgress $progress) => $progress->samplesTotal === 8 && $progress->samplesDone === 8))->toBeTrue($debug)
         ->and(slashes(array_values($saved)))->toBe(slashes($result->savedFiles()), $debug)
         ->and(array_keys($saved))->toBe([1, 2], $debug)
-        ->and($output)->toContain('Fra:2');
+        ->and($output)->toMatch('/Fra:\s*2\b/');
 
     Event::assertDispatched(BlenderStarted::class);
     Event::assertDispatched(BlenderFinished::class, fn (BlenderFinished $event) => $event->result === $result
