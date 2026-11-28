@@ -109,6 +109,62 @@ jobs:
         run: composer update --prefer-stable --prefer-dist --no-interaction
 
       - name: Execute integration tests
+        env:
+          BLENDER_REQUIRED: 1
         run: |
           "$BLENDER_BINARY" --version
-          vendor/bin/pest --ci tests/IntegrationTest.php
+          vendor/bin/pest --ci
+
+  integration-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    name: Integration (Windows) - Blender ${{ matrix.blender }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        blender: ['4.5.3', '5.3.0']
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.5
+          extensions: dom, curl, libxml, mbstring, zip, pdo, sqlite, pdo_sqlite, bcmath, intl, gd, exif, iconv, fileinfo
+          coverage: none
+
+      - name: Install Blender
+        shell: bash
+        run: |
+          SERIES=$(echo "${{ matrix.blender }}" | cut -d. -f1,2)
+          ARCHIVE="$RUNNER_TEMP/blender.zip"
+          FILE="Blender${SERIES}/blender-${{ matrix.blender }}-windows-x64.zip"
+          # download.blender.org may refuse (403) bursts of downloads from CI runners: fall back to official mirrors.
+          for BASE in https://download.blender.org/release https://ftp.nluug.nl/pub/graphics/blender/release https://mirrors.ocf.berkeley.edu/blender/release; do
+            if curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$ARCHIVE" "$BASE/$FILE"; then
+              echo "Downloaded $FILE from $BASE"
+              break
+            fi
+            rm -f "$ARCHIVE"
+          done
+          test -f "$ARCHIVE"
+          unzip -q "$ARCHIVE" -d "$RUNNER_TEMP"
+          rm "$ARCHIVE"
+          BINARY="$RUNNER_TEMP/blender-${{ matrix.blender }}-windows-x64/blender.exe"
+          test -f "$BINARY"
+          echo "BLENDER_BINARY=$(cygpath -w "$BINARY")" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: composer update --prefer-stable --prefer-dist --no-interaction
+
+      - name: Execute integration tests
+        env:
+          BLENDER_REQUIRED: 1
+        shell: bash
+        run: |
+          "$BLENDER_BINARY" --version
+          vendor/bin/pest --ci

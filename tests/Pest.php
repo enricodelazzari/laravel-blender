@@ -14,9 +14,16 @@ uses(TestCase::class)->in(__DIR__);
  */
 function requiresBlender(): void
 {
-    if (! app(Blender::class)->available()) {
-        test()->markTestSkipped('Blender is not installed.');
+    if (app(Blender::class)->available()) {
+        return;
     }
+
+    // In the CI integration jobs a missing Blender must fail the build instead of skipping silently.
+    if (getenv('BLENDER_REQUIRED')) {
+        test()->fail('Blender is required (BLENDER_REQUIRED is set) but ['.config('blender.binary').'] can not be executed.');
+    }
+
+    test()->markTestSkipped('Blender is not installed.');
 }
 
 function temporaryDirectory(): string
@@ -25,6 +32,17 @@ function temporaryDirectory(): string
         ->name('laravel-blender-'.bin2hex(random_bytes(6)))
         ->create()
         ->path();
+}
+
+/**
+ * Normalize directory separators, so that paths reported by Blender can be compared on Windows too.
+ *
+ * @param  string|array<int, string>  $path
+ * @return string|array<int, string>
+ */
+function slashes(string|array $path): string|array
+{
+    return str_replace('\\', '/', $path);
 }
 
 /**
