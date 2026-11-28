@@ -73,7 +73,8 @@ it('opens files whose name looks like a blender option', function (string $name)
         ->run()
         ->throw();
 
-    expect($result->json('file'))->toBe(realpath($this->directory).DIRECTORY_SEPARATOR.$name)
+    // realpath() on both sides: on Windows Blender may report the 8.3 short name of the directory (RUNNER~1).
+    expect(realpath($result->json('file')))->toBe(realpath($this->directory.DIRECTORY_SEPARATOR.$name))
         ->and($result->json('objects'))->toBe(3);
 })->with(['-test.blend', '-y', '--python-expr']);
 
@@ -91,7 +92,8 @@ it('converts and inspects files whose name starts with a dash', function () {
         chdir($cwd);
     }
 
-    expect($output)->toBe(realpath($this->directory).DIRECTORY_SEPARATOR.'-cube.glb')->toBeFile()
+    expect($output)->toBeFile()
+        ->and(realpath($output))->toBe(realpath($this->directory.DIRECTORY_SEPARATOR.'-cube.glb'))
         ->and($roundTrip)->toBeFile()
         ->and(collect($info['objects'])->where('type', 'MESH'))->not->toBeEmpty();
 });
