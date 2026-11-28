@@ -251,8 +251,12 @@ class BlenderFake extends Blender
 
     protected function resultFor(RecordedInvocation $invocation): BlenderResult
     {
-        if ($this->resolver !== null && ($result = $this->normalize(($this->resolver)($invocation), $invocation)) instanceof BlenderResult) {
-            return $result;
+        if ($this->resolver !== null) {
+            $result = $this->normalize(($this->resolver)($invocation), $invocation);
+
+            if ($result !== null) {
+                return $result;
+            }
         }
 
         foreach ($this->stubs as $pattern => $stub) {
