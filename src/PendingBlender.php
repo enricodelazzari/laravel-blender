@@ -17,7 +17,10 @@ use Maize\Blender\Enums\OutputFormat;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\ConcurrencyLimitReached;
 use Maize\Blender\Exceptions\InvalidArgument;
+use Maize\Blender\Progress\FrameCount;
+use Maize\Blender\Progress\RenderProgress;
 use Maize\Blender\Support\ConfigValue;
+use Maize\Blender\Support\InvocationObserver;
 use Maize\Blender\Support\VersionCache;
 
 /**
@@ -100,6 +103,12 @@ class PendingBlender
 
     /** @var array<int, Closure(PendingProcess): mixed> */
     protected array $processCallbacks = [];
+
+    /** @var array<int, Closure(RenderProgress): mixed> */
+    protected array $progressCallbacks = [];
+
+    /** @var array<int, Closure(string, RenderProgress): mixed> */
+    protected array $frameSavedCallbacks = [];
 
     protected ConcurrencyLimit $concurrency;
 
@@ -575,6 +584,30 @@ class PendingBlender
     }
 
     /**
+     * Report the render progress, parsed in real time from Blender's output.
+     *
+     * @param  Closure(RenderProgress): mixed  $callback
+     */
+    public function onProgress(Closure $callback): static
+    {
+        $this->progressCallbacks[] = $callback;
+
+        return $this;
+    }
+
+    /**
+     * Called for each file saved by Blender (`Saved: '...'`), e.g. every rendered frame.
+     *
+     * @param  Closure(string, RenderProgress): mixed  $callback  Receives the path of the file and the progress.
+     */
+    public function onFrameSaved(Closure $callback): static
+    {
+        $this->frameSavedCallbacks[] = $callback;
+
+        return $this;
+    }
+
+    /**
      * Maximum number of Blender processes running at the same time (null for no limit),
      * overriding the `concurrency.limit` config. Slots are shared by every invocation:
      * use the same limit everywhere.
@@ -780,7 +813,8 @@ class PendingBlender
     /**
      * Run Blender and wait for it to finish.
      *
-     * With a concurrency limit, it first waits for a free slot.
+     * With a concurrency limit, it first waits for a free slot: the events
+     * ({@see Events\BlenderStarted} and the finished/failed ones) are fired once it runs.
      *
      * @param  (callable(string, string): mixed)|null  $output  Receives the output type ("out"/"err") and the buffer, in real time.
      *
@@ -791,13 +825,15 @@ class PendingBlender
         $command = $this->toArray();
 
         return $this->concurrency->run(
-            fn (): BlenderResult => new BlenderResult($this->pendingProcess()->run($command, $output)),
+            fn (): BlenderResult => $this->observer($output)->run(
+                fn (?callable $output): BlenderResult => new BlenderResult($this->pendingProcess()->run($command, $output)),
+            ),
             $this->timeout,
         );
     }
 
     /**
-     * Start Blender asynchronously.
+     * Start Blender asynchronously. The finished and failed events are fired by `wait()` on the returned process.
      *
      * With a concurrency limit, it first waits for a free slot, held until the process
      * ends: call `wait()` (or check `running()`) on the returned process to release it.
@@ -811,7 +847,9 @@ class PendingBlender
         $command = $this->toArray();
 
         return $this->concurrency->start(
-            fn (): InvokedProcess => $this->pendingProcess()->start($command, $output),
+            fn (): InvokedProcess => $this->observer($output)->start(
+                fn (?callable $output): InvokedProcess => $this->pendingProcess()->start($command, $output),
+            ),
             $this->timeout,
         );
     }
@@ -822,6 +860,22 @@ class PendingBlender
     public function runOrFail(?callable $output = null): BlenderResult
     {
         return $this->run($output)->throw();
+    }
+
+    /**
+     * Observes an invocation: composes the output callback (render progress + the given callback) and fires the events.
+     *
+     * @param  (callable(string, string): mixed)|null  $output
+     */
+    protected function observer(?callable $output): InvocationObserver
+    {
+        return new InvocationObserver(
+            $this,
+            $output,
+            $this->progressCallbacks,
+            $this->frameSavedCallbacks,
+            FrameCount::of($this->render, $this->still !== null),
+        );
     }
 
     public function pendingProcess(): PendingProcess

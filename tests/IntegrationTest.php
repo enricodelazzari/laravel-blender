@@ -2,7 +2,12 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Event;
+use Maize\Blender\Events\BlenderFailed;
+use Maize\Blender\Events\BlenderFinished;
+use Maize\Blender\Events\BlenderStarted;
 use Maize\Blender\Facades\Blender;
+use Maize\Blender\Progress\RenderProgress;
 
 /*
  * These tests run the real Blender binary and are skipped when it is not installed.
@@ -110,6 +115,56 @@ it('renders a frame', function () {
 
     expect(slashes($result->savedFiles()))->toBe(slashes([$this->directory.'/render/frame_0001.png']), $result->output().PHP_EOL.$result->errorOutput())
         ->and($this->directory.'/render/frame_0001.png')->toBeFile();
+});
+
+it('reports the render progress and fires the events', function () {
+    Event::fake();
+
+    $reported = [];
+    $saved = [];
+    $output = '';
+
+    $result = Blender::render($this->directory.'/cube.blend')
+        ->engine('CYCLES')
+        ->cyclesDevice('CPU')
+        ->output($this->directory.'/render/frame_####')
+        ->format('PNG')
+        ->resolution(32, 24)
+        ->samples(8)
+        ->denoise(false)
+        ->animation(1, 2)
+        ->onProgress(function (RenderProgress $progress) use (&$reported) {
+            $reported[] = $progress;
+        })
+        ->onFrameSaved(function (string $path, RenderProgress $progress) use (&$saved) {
+            $saved[$progress->frame] = $path;
+        })
+        ->run(function (string $type, string $buffer) use (&$output) {
+            $output .= $buffer;
+        })
+        ->throw();
+
+    $percents = array_map(fn (RenderProgress $progress) => $progress->percent, $reported);
+    $sorted = $percents;
+    sort($sorted);
+
+    // On failure, show what Blender printed and what was parsed (log formats differ between Blender versions).
+    $debug = json_encode(array_map(fn (RenderProgress $progress) => [$progress->frame, $progress->percent, $progress->samplesDone, $progress->samplesTotal, $progress->line], $reported)).PHP_EOL.$output;
+
+    expect($percents)->toBe($sorted, $debug)
+        ->and(end($percents))->toBe(100.0, $debug)
+        ->and(collect($reported)->pluck('frame')->filter()->unique()->values()->all())->toBe([1, 2], $debug)
+        ->and(collect($reported)->pluck('totalFrames')->unique()->all())->toBe([2], $debug)
+        ->and(collect($reported)->contains(fn (RenderProgress $progress) => $progress->samplesTotal === 8 && $progress->samplesDone === 8))->toBeTrue($debug)
+        ->and(slashes(array_values($saved)))->toBe(slashes($result->savedFiles()), $debug)
+        ->and(array_keys($saved))->toBe([1, 2], $debug)
+        ->and($output)->toMatch('/Fra:\s*2\b/');
+
+    Event::assertDispatched(BlenderStarted::class);
+    Event::assertDispatched(BlenderFinished::class, fn (BlenderFinished $event) => $event->result === $result
+        && count($event->savedFiles) === 2
+        && $event->duration > 0);
+    Event::assertNotDispatched(BlenderFailed::class);
 });
 
 /**
