@@ -120,10 +120,10 @@ final class Workspace
         $path = self::normalize($path);
 
         if ($this->isDirectory($disk, $path)) {
-            return array_map(
+            return array_values(array_map(
                 fn (string $file): string => $this->downloadFile($disk, $file, $diskName),
                 $disk->allFiles($path),
-            );
+            ));
         }
 
         return [$this->downloadFile($disk, $path, $diskName)];

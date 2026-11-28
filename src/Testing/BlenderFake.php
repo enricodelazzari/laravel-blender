@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Process;
 use Maize\Blender\Blender;
 use Maize\Blender\BlenderResult;
 use Maize\Blender\PendingBlender;
+use Maize\Blender\Support\ConfigValue;
 use PHPUnit\Framework\Assert as PHPUnit;
 use RuntimeException;
 
@@ -267,6 +268,31 @@ class BlenderFake extends Blender
         return $this->defaultResult($invocation);
     }
 
+    /**
+     * Build a result from the arguments of `result()`, given by name or by position.
+     *
+     * @param  array<array-key, mixed>  $arguments
+     */
+    protected static function resultFromArray(array $arguments): BlenderResult
+    {
+        if (array_is_list($arguments)) {
+            $arguments = array_combine(
+                array_slice(['output', 'errorOutput', 'exitCode', 'json', 'savedFiles'], 0, count($arguments)),
+                array_slice($arguments, 0, 5),
+            );
+        }
+
+        $savedFiles = $arguments['savedFiles'] ?? [];
+
+        return static::result(
+            output: ConfigValue::string($arguments, 'output', ''),
+            errorOutput: ConfigValue::string($arguments, 'errorOutput', ''),
+            exitCode: ConfigValue::int($arguments, 'exitCode', 0),
+            json: $arguments['json'] ?? null,
+            savedFiles: is_array($savedFiles) ? array_values(array_filter($savedFiles, is_string(...))) : [],
+        );
+    }
+
     protected function normalize(mixed $value, RecordedInvocation $invocation): ?BlenderResult
     {
         if ($value instanceof Closure) {
@@ -277,7 +303,7 @@ class BlenderFake extends Blender
             $value instanceof BlenderResult => $value,
             $value instanceof ProcessResult => new BlenderResult($value),
             is_string($value) => static::result($value),
-            is_array($value) => static::result(...$value),
+            is_array($value) => static::resultFromArray($value),
             default => null,
         };
     }

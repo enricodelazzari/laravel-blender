@@ -7,19 +7,20 @@ namespace Maize\Blender\Facades;
 use Closure;
 use Illuminate\Support\Facades\Facade;
 use Maize\Blender\BlenderResult;
+use Maize\Blender\Support\ConfigValue;
 use Maize\Blender\Testing\BlenderFake;
 
 /**
  * @method static \Maize\Blender\PendingBlender make()
  * @method static \Maize\Blender\PendingBlender open(string $file)
- * @method static \Maize\Blender\PendingBlender script(string $path, array $arguments = [], ?string $file = null)
- * @method static \Maize\Blender\PendingBlender python(string $code, array $arguments = [], ?string $file = null)
+ * @method static \Maize\Blender\PendingBlender script(string $path, array<int|string, scalar|null> $arguments = [], ?string $file = null)
+ * @method static \Maize\Blender\PendingBlender python(string $code, array<int|string, scalar|null> $arguments = [], ?string $file = null)
  * @method static \Maize\Blender\PendingBlender render(string $file)
- * @method static \Maize\Blender\PendingBlender conversion(string $input, string $output, array $exportOptions = [], array $importOptions = [])
- * @method static string convert(string $input, string $output, array $exportOptions = [], array $importOptions = [])
- * @method static \Maize\Blender\PendingBlender thumbnailing(string $input, string $output, int $size = 512, array $options = [])
- * @method static string thumbnail(string $input, string $output, int $size = 512, array $options = [])
- * @method static array inspect(string $file)
+ * @method static \Maize\Blender\PendingBlender conversion(string $input, string $output, array<string, mixed> $exportOptions = [], array<string, mixed> $importOptions = [])
+ * @method static string convert(string $input, string $output, array<string, mixed> $exportOptions = [], array<string, mixed> $importOptions = [])
+ * @method static \Maize\Blender\PendingBlender thumbnailing(string $input, string $output, int $size = 512, array<string, mixed> $options = [])
+ * @method static string thumbnail(string $input, string $output, int $size = 512, array<string, mixed> $options = [])
+ * @method static array<string, mixed> inspect(string $file)
  * @method static \Maize\Blender\Storage\DiskBlender disk(string|\Illuminate\Contracts\Filesystem\Filesystem $disk)
  * @method static \Maize\Blender\Storage\DiskBlender fromDisk(string|\Illuminate\Contracts\Filesystem\Filesystem $disk)
  * @method static string temporaryDirectory()
@@ -52,7 +53,7 @@ final class Blender extends Facade
      */
     public static function fake(array|Closure|null $results = null): BlenderFake
     {
-        $fake = new BlenderFake((array) self::$app?->make('config')->get('blender', []), $results);
+        $fake = new BlenderFake(ConfigValue::stringKeyed(self::$app?->make('config')->get('blender', [])), $results);
 
         self::swap($fake);
 
