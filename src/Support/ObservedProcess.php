@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Maize\Blender\Support;
 
+use Closure;
 use Illuminate\Contracts\Process\InvokedProcess;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -103,9 +104,9 @@ final class ObservedProcess implements InvokedProcess
     }
 
     /**
-     * @param  \Closure(): ProcessResult  $wait
+     * @param  Closure(): ProcessResult  $wait
      */
-    private function observe(\Closure $wait, bool $exited = true): ProcessResult
+    private function observe(Closure $wait, bool $exited = true): ProcessResult
     {
         try {
             $result = $wait();

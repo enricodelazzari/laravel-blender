@@ -65,8 +65,8 @@ final class FrameCount
                 return null;
             }
 
-            $from = $matches[1] === '-' ? -(int) $matches[2] : (int) $matches[2];
-            $to = $matches[3] === '-' ? -(int) $matches[4] : (int) $matches[4];
+            $from = (int) ($matches[1].$matches[2]);
+            $to = (int) ($matches[3].$matches[4]);
 
             if ($to < $from) {
                 return null;

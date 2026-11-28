@@ -17,6 +17,7 @@ use Maize\Blender\Events\BlenderStarted;
 use Maize\Blender\PendingBlender;
 use Maize\Blender\Progress\ProgressParser;
 use Maize\Blender\Progress\RenderProgress;
+use Throwable;
 
 /**
  * Observes a single Blender invocation: parses the render progress from the output
@@ -35,7 +36,7 @@ final class InvocationObserver
     private bool $done = false;
 
     /** @var (Closure(string, string): mixed)|null */
-    private readonly ?Closure $output;
+    private readonly ?Closure $userOutput;
 
     /**
      * @param  (callable(string, string): mixed)|null  $output  The user's output callback.
@@ -49,7 +50,7 @@ final class InvocationObserver
         private readonly array $frameSavedCallbacks = [],
         private readonly ?int $totalFrames = null,
     ) {
-        $this->output = $output === null ? null : $output(...);
+        $this->userOutput = $output === null ? null : $output(...);
     }
 
     /**
@@ -62,7 +63,7 @@ final class InvocationObserver
         $this->started(false);
 
         try {
-            $result = $run($this->output($this->output));
+            $result = $run($this->output($this->userOutput));
         } catch (ProcessTimedOutException $e) {
             $this->finished(new BlenderResult($e->result), $e);
 
@@ -81,7 +82,7 @@ final class InvocationObserver
     {
         $this->started(true);
 
-        return new ObservedProcess($start($this->output($this->output)), $this);
+        return new ObservedProcess($start($this->output($this->userOutput)), $this);
     }
 
     /**
@@ -96,12 +97,12 @@ final class InvocationObserver
             return $output;
         }
 
-        $this->parser ??= new ProgressParser($this->totalFrames);
+        $parser = $this->parser ??= new ProgressParser($this->totalFrames);
 
-        return function (string $type, string $buffer) use ($output): mixed {
+        return function (string $type, string $buffer) use ($output, $parser): mixed {
             $result = $output === null ? null : $output($type, $buffer);
 
-            $this->report($this->parser?->feed($type, $buffer) ?? []);
+            $this->report($parser->feed($type, $buffer));
 
             // waitUntil() stops when the callback returns true.
             return $result;
@@ -111,7 +112,7 @@ final class InvocationObserver
     /**
      * Report the last partial lines and fire the finished or failed event (only once).
      */
-    public function finished(BlenderResult $result, ?\Throwable $exception = null): BlenderResult
+    public function finished(BlenderResult $result, ?Throwable $exception = null): BlenderResult
     {
         if ($this->done) {
             return $result;
@@ -133,12 +134,10 @@ final class InvocationObserver
 
     private function started(bool $async): void
     {
-        $command = $this->pending->toArray();
-
         $this->startedAt = CarbonImmutable::now();
         $this->startedTime = hrtime(true) / 1e9;
 
-        $this->dispatch(new BlenderStarted($this->pending, $command, $this->startedAt, $async));
+        $this->dispatch(new BlenderStarted($this->pending, $this->pending->toArray(), $this->startedAt, $async));
     }
 
     /**

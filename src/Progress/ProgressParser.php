@@ -84,7 +84,7 @@ final class ProgressParser
      */
     public function flush(): array
     {
-        $lines = array_values(array_filter($this->buffers, fn (string $line): bool => $line !== ''));
+        $lines = array_values($this->buffers);
         $this->buffers = [];
 
         return $this->parseLines($lines);
@@ -108,7 +108,15 @@ final class ProgressParser
 
         $this->percent = $this->computePercent();
 
-        $progress = new RenderProgress(
+        $signature = implode(':', [$this->frame, $this->framesCompleted, $this->samplesDone, $this->samplesTotal, $this->tilesDone, $this->tilesTotal, $this->percent]);
+
+        if ($saved === null && $signature === $this->last) {
+            return null;
+        }
+
+        $this->last = $signature;
+
+        return new RenderProgress(
             frame: $this->frame,
             totalFrames: $this->totalFrames,
             framesCompleted: $this->framesCompleted,
@@ -120,16 +128,6 @@ final class ProgressParser
             line: $line,
             savedFile: $saved,
         );
-
-        $signature = implode(':', [$this->frame, $this->framesCompleted, $this->samplesDone, $this->samplesTotal, $this->tilesDone, $this->tilesTotal, $this->percent]);
-
-        if ($saved === null && $signature === $this->last) {
-            return null;
-        }
-
-        $this->last = $signature;
-
-        return $progress;
     }
 
     /**
