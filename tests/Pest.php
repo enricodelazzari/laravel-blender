@@ -14,9 +14,16 @@ uses(TestCase::class)->in(__DIR__);
  */
 function requiresBlender(): void
 {
-    if (! app(Blender::class)->available()) {
-        test()->markTestSkipped('Blender is not installed.');
+    if (app(Blender::class)->available()) {
+        return;
     }
+
+    // In the CI integration jobs a missing Blender must fail the build instead of skipping silently.
+    if (getenv('BLENDER_REQUIRED')) {
+        test()->fail('Blender is required (BLENDER_REQUIRED is set) but ['.config('blender.binary').'] can not be executed.');
+    }
+
+    test()->markTestSkipped('Blender is not installed.');
 }
 
 function temporaryDirectory(): string

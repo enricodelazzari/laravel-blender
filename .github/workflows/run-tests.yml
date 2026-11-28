@@ -109,9 +109,11 @@ jobs:
         run: composer update --prefer-stable --prefer-dist --no-interaction
 
       - name: Execute integration tests
+        env:
+          BLENDER_REQUIRED: 1
         run: |
           "$BLENDER_BINARY" --version
-          vendor/bin/pest --ci tests/IntegrationTest.php
+          vendor/bin/pest --ci
 
   integration-windows:
     runs-on: windows-latest
@@ -160,7 +162,9 @@ jobs:
         run: composer update --prefer-stable --prefer-dist --no-interaction
 
       - name: Execute integration tests
+        env:
+          BLENDER_REQUIRED: 1
         shell: bash
         run: |
           "$BLENDER_BINARY" --version
-          vendor/bin/pest --ci tests/IntegrationTest.php tests/DiskIntegrationTest.php
+          vendor/bin/pest --ci
