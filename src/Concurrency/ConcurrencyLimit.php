@@ -75,12 +75,21 @@ final readonly class ConcurrencyLimit
         $wait = ConfigValue::int($values, 'concurrency.wait', 600);
         $lockTtl = ConfigValue::nullableInt($values, 'concurrency.lock_ttl');
 
-        return new self(
-            limit: $limit === null || $limit >= 1 ? $limit : throw InvalidConfiguration::invalidValue('concurrency.limit', 'an integer greater than 0 or null', $limit),
-            store: ConfigValue::nullableString($values, 'concurrency.store'),
-            wait: $wait >= 0 ? $wait : throw InvalidConfiguration::invalidValue('concurrency.wait', 'a positive integer or 0', $wait),
-            lockTtl: $lockTtl === null || $lockTtl >= 1 ? $lockTtl : throw InvalidConfiguration::invalidValue('concurrency.lock_ttl', 'an integer greater than 0 or null', $lockTtl),
-        );
+        if ($limit !== null && $limit < 1) {
+            throw InvalidConfiguration::invalidValue('concurrency.limit', 'an integer greater than 0 or null', $limit);
+        }
+
+        $store = ConfigValue::nullableString($values, 'concurrency.store');
+
+        if ($wait < 0) {
+            throw InvalidConfiguration::invalidValue('concurrency.wait', 'a positive integer or 0', $wait);
+        }
+
+        if ($lockTtl !== null && $lockTtl < 1) {
+            throw InvalidConfiguration::invalidValue('concurrency.lock_ttl', 'an integer greater than 0 or null', $lockTtl);
+        }
+
+        return new self(limit: $limit, store: $store, wait: $wait, lockTtl: $lockTtl);
     }
 
     public function withLimit(?int $limit): self
@@ -112,7 +121,15 @@ final readonly class ConcurrencyLimit
      */
     public function lockTtl(?int $timeout): int
     {
-        return $this->lockTtl ?? ($timeout !== null && $timeout > 0 ? $timeout + self::TTL_MARGIN : self::TTL_WITHOUT_TIMEOUT);
+        if ($this->lockTtl !== null) {
+            return $this->lockTtl;
+        }
+
+        if ($timeout === null || $timeout <= 0) {
+            return self::TTL_WITHOUT_TIMEOUT;
+        }
+
+        return $timeout + self::TTL_MARGIN;
     }
 
     /**

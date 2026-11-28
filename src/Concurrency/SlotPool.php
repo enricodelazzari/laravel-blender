@@ -67,9 +67,9 @@ final class SlotPool
             }
 
             for ($slot = 0; $slot < $this->limit; $slot++) {
-                $lock = $this->locks->lock(self::SLOT_LOCK.$slot, $this->ttl);
+                $lock = $this->attempt(self::SLOT_LOCK.$slot);
 
-                if ($lock->get() === true) {
+                if ($lock !== null) {
                     return $lock;
                 }
             }
@@ -132,7 +132,9 @@ final class SlotPool
     private function await(Deadline $deadline, bool $exclusive, Closure $attempt): Lock
     {
         while (true) {
-            if (($lock = $attempt()) !== null) {
+            $lock = $attempt();
+
+            if ($lock !== null) {
                 return $lock;
             }
 
