@@ -11,6 +11,10 @@ use Maize\Blender\PendingBlender;
 /**
  * A pending Blender invocation that never spawns a process: it is
  * recorded and answered by the {@see BlenderFake} it belongs to.
+ *
+ * It never takes a concurrency slot either, so no lock store is needed:
+ * the settings (`exclusive()`, `concurrencyLimit()`, ...) are only recorded,
+ * see `concurrency()`.
  */
 final class FakePendingBlender extends PendingBlender
 {

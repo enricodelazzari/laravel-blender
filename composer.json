@@ -22,6 +22,7 @@
     ],
     "require": {
         "php": "^8.5",
+        "illuminate/cache": "^13.0",
         "illuminate/contracts": "^13.0",
         "illuminate/filesystem": "^13.0",
         "illuminate/process": "^13.0",

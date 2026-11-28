@@ -80,6 +80,34 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Concurrency
+    |--------------------------------------------------------------------------
+    |
+    | Every Blender process can use several GB of memory and all the cores.
+    | Set a limit to cap the number of processes running at the same time,
+    | across every queue worker, web server and machine sharing the lock store
+    | (null means no limit, the cache is then never used).
+    |
+    | - store: cache store holding the slots, it must support atomic locks:
+    |   redis, memcached, database, dynamodb or file (single machine only);
+    |   array works within a single PHP process only. Null uses the default store.
+    | - wait: seconds to wait for a free slot before a ConcurrencyLimitReached
+    |   exception is thrown.
+    | - lock_ttl: seconds after which a slot is freed even if its process never
+    |   released it (e.g. a killed worker). Null uses the process timeout plus 60
+    |   seconds, or one day when the process has no timeout.
+    |
+    */
+
+    'concurrency' => [
+        'limit' => env('BLENDER_MAX_PROCESSES'),
+        'store' => env('BLENDER_LOCK_STORE'),
+        'wait' => env('BLENDER_CONCURRENCY_WAIT', 600),
+        'lock_ttl' => env('BLENDER_LOCK_TTL'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Environment variables
     |--------------------------------------------------------------------------
     |
