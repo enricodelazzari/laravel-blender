@@ -374,6 +374,9 @@ def _render_image(path, target):
         use_alpha(target)
 
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    # Blender 5 prints no status line when rendering from Python: report the frame for the progress parser.
+    print("Fra:%d | laravel-blender | Rendering %s" % (target.frame_current, os.path.basename(path)))
+    sys.stdout.flush()
     result = bpy.ops.render.render(scene=target.name)
     if "FINISHED" not in result:
         raise RuntimeError("Unable to render the scene %s (%s)" % (target.name, ", ".join(result)))

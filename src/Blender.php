@@ -195,8 +195,8 @@ class Blender
      * Build the render of several thumbnails of a 3D file, from different points of view,
      * in a single Blender process (the file is loaded once).
      *
-     * @param  array<string, array<string, mixed>>  $views  Output paths and their point of view: `elevation`, `azimuth`,
-     *                                                      `margin`, `lens` and `transparent` (the `$options` by default).
+     * @param  array<array-key, mixed>  $views  Output paths and their point of view (`[path => [...]]`): `elevation`, `azimuth`,
+     *                                          `margin`, `lens` and `transparent` (the `$options` by default).
      * @param  array<string, mixed>  $options  See `THUMBNAIL_OPTIONS`.
      */
     public function thumbnailingViews(string $input, array $views, int $size = 512, array $options = []): PendingBlender
@@ -246,7 +246,7 @@ class Blender
     /**
      * Render several thumbnails of a 3D file, from different points of view, and return the paths of the images.
      *
-     * @param  array<string, array<string, mixed>>  $views  See `thumbnailingViews()`.
+     * @param  array<array-key, mixed>  $views  See `thumbnailingViews()`.
      * @param  array<string, mixed>  $options  See `THUMBNAIL_OPTIONS`.
      * @return array<int, string>
      */
@@ -258,7 +258,7 @@ class Blender
             ? array_values(array_filter(array_map(fn (mixed $view): mixed => is_array($view) ? ($view['output'] ?? null) : null, $reported), is_string(...)))
             : [];
 
-        return count($paths) === count($views) ? $paths : array_keys($views);
+        return count($paths) === count($views) ? $paths : array_values(array_filter(array_keys($views), is_string(...)));
     }
 
     /**
