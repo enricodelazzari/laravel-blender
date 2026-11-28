@@ -18,6 +18,7 @@ You can use them in your own scripts too:
 
 import base64
 import json
+import math
 import os
 import sys
 
@@ -223,6 +224,161 @@ def apply_render_settings(settings=None, **kwargs):
 
     if settings.get("look") is not None:
         target.view_settings.look = settings["look"]
+
+    return target
+
+
+def set_world_color(target, color, strength=1.0):
+    """Light the scene with a uniform background color ([r, g, b]), creating the world when the scene has none."""
+    background = _world_background(target)
+    background.inputs["Color"].default_value = (color[0], color[1], color[2], 1.0)
+    background.inputs["Strength"].default_value = float(strength)
+    target.world.color = color[:3]
+
+
+def set_world_environment(target, path, strength=1.0, rotation=0.0):
+    """Light the scene with an environment image (HDRI), rotated around the vertical axis by `rotation` degrees."""
+    path = os.path.abspath(path)
+    if not os.path.isfile(path):
+        raise RuntimeError("Environment image not found: %s" % path)
+    background = _world_background(target)
+    nodes = target.world.node_tree.nodes
+    links = target.world.node_tree.links
+    environment = nodes.new("ShaderNodeTexEnvironment")
+    environment.image = bpy.data.images.load(path, check_existing=True)
+    mapping = nodes.new("ShaderNodeMapping")
+    mapping.inputs["Rotation"].default_value[2] = math.radians(float(rotation))
+    coordinates = nodes.new("ShaderNodeTexCoord")
+    links.new(coordinates.outputs["Generated"], mapping.inputs["Vector"])
+    links.new(mapping.outputs["Vector"], environment.inputs["Vector"])
+    links.new(environment.outputs["Color"], background.inputs["Color"])
+    background.inputs["Strength"].default_value = float(strength)
+
+
+def _world_background(target):
+    """The Background node of the world of the scene, creating the world and the node when needed."""
+    if target.world is None:
+        target.world = bpy.data.worlds.new("LaravelBlenderWorld")
+    world = target.world
+    world.use_nodes = True
+    nodes = world.node_tree.nodes
+    background = next((node for node in nodes if node.type == "BACKGROUND"), None)
+    if background is None:
+        background = nodes.new("ShaderNodeBackground")
+        world_output = next((node for node in nodes if node.type == "OUTPUT_WORLD"), None)
+        if world_output is None:
+            world_output = nodes.new("ShaderNodeOutputWorld")
+        world.node_tree.links.new(background.outputs["Background"], world_output.inputs["Surface"])
+    else:
+        # Drop whatever drives the color (e.g. a previous environment image), so the new value is used.
+        for link in list(background.inputs["Color"].links):
+            world.node_tree.links.remove(link)
+    return background
+
+
+def _object(name, kind=None):
+    obj = bpy.data.objects.get(name)
+    if obj is None or (kind is not None and obj.type != kind):
+        raise RuntimeError("%s not found: %s" % ((kind or "object").capitalize(), name))
+    return obj
+
+
+def _material(name):
+    material = bpy.data.materials.get(name)
+    if material is None:
+        raise RuntimeError("Material not found: %s" % name)
+    return material
+
+
+def _look_at(obj, target):
+    from mathutils import Vector
+
+    direction = Vector(target) - obj.location
+    if direction.length > 0:
+        obj.rotation_mode = "QUATERNION"
+        obj.rotation_quaternion = direction.to_track_quat("-Z", "Y")
+
+
+LIGHT_ENERGY = {"SUN": 3.0, "POINT": 1000.0, "SPOT": 1000.0, "AREA": 1000.0}
+
+
+def apply_scene_overrides(overrides, scene_name=None):
+    """
+    Apply changes to the lights, the world and the materials of a scene, in order.
+    Each override is a dict with an "action" and its values:
+
+        background    color [r, g, b], strength
+        environment   path, strength, rotation (degrees around the vertical axis)
+        light         name, energy, color [r, g, b]: change an existing light
+        add_light     type (SUN, POINT, SPOT, AREA), location [x, y, z], target [x, y, z], energy, color, size, name
+        hide_lights   hide every light from the render
+        material      name, color [r, g, b, a]: base color of the material
+        assign        object, material: use the material for every slot of the object
+    """
+    target = scene(scene_name)
+
+    for override in overrides:
+        action = override.get("action")
+
+        if action == "background":
+            set_world_color(target, override["color"], override.get("strength", 1.0))
+
+        elif action == "environment":
+            set_world_environment(target, override["path"], override.get("strength", 1.0), override.get("rotation", 0.0))
+
+        elif action == "light":
+            light = _object(override["name"], "LIGHT").data
+            if override.get("energy") is not None:
+                light.energy = float(override["energy"])
+            if override.get("color") is not None:
+                light.color = override["color"][:3]
+
+        elif action == "add_light":
+            kind = override.get("type", "POINT")
+            name = override.get("name") or "LaravelBlender%sLight" % kind.capitalize()
+            light_data = bpy.data.lights.new(name, kind)
+            light_data.energy = float(override["energy"]) if override.get("energy") is not None else LIGHT_ENERGY[kind]
+            if override.get("color") is not None:
+                light_data.color = override["color"][:3]
+            if override.get("size") is not None:
+                if kind == "SUN":
+                    light_data.angle = math.radians(float(override["size"]))
+                elif kind == "AREA":
+                    light_data.size = float(override["size"])
+                else:
+                    light_data.shadow_soft_size = float(override["size"])
+            light = bpy.data.objects.new(name, light_data)
+            target.collection.objects.link(light)
+            light.location = override.get("location") or (4.0, -4.0, 6.0)
+            _look_at(light, override.get("target") or (0.0, 0.0, 0.0))
+
+        elif action == "hide_lights":
+            for obj in target.objects:
+                if obj.type == "LIGHT":
+                    obj.hide_render = True
+
+        elif action == "material":
+            material = _material(override["name"])
+            color = list(override["color"]) + [1.0] * (4 - len(override["color"]))
+            material.diffuse_color = color
+            if material.use_nodes and material.node_tree is not None:
+                for node in material.node_tree.nodes:
+                    if node.type == "BSDF_PRINCIPLED":
+                        node.inputs["Base Color"].default_value = color
+                        node.inputs["Alpha"].default_value = color[3]
+
+        elif action == "assign":
+            obj = _object(override["object"])
+            material = _material(override["material"])
+            if obj.data is None or not hasattr(obj.data, "materials"):
+                raise RuntimeError("The object %s can not have materials." % obj.name)
+            if len(obj.material_slots) == 0:
+                obj.data.materials.append(material)
+            for slot in obj.material_slots:
+                slot.material = material
+
+        else:
+            raise RuntimeError("Unknown scene override: %s" % action)
 
     return target
 
