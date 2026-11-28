@@ -662,11 +662,21 @@ class PendingBlender
      */
     private static function numbers(array $values): ?array
     {
-        if (! array_is_list($values) || ! array_all($values, fn (mixed $value): bool => (is_int($value) || is_float($value)) && is_finite((float) $value))) {
+        if (! array_is_list($values)) {
             return null;
         }
 
-        return array_map(floatval(...), $values);
+        $numbers = [];
+
+        foreach ($values as $value) {
+            if ((! is_int($value) && ! is_float($value)) || ! is_finite((float) $value)) {
+                return null;
+            }
+
+            $numbers[] = (float) $value;
+        }
+
+        return $numbers;
     }
 
     private static function notNegative(float $value, string $what): float
