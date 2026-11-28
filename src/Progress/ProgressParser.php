@@ -12,7 +12,8 @@ namespace Maize\Blender\Progress;
  * understands the render status lines of Blender 4 (`Fra:12 Mem:... | Sample 64/128`)
  * and Blender 5 (`00:00.273  render | Fra: 12 | Mem: 1M | Sample 64/128`, note the space after `Fra:`)
  * and the unified logger of Blender 5, which prefixes the same messages with a
- * timestamp and a category and may write them to stderr. Unknown lines are ignored:
+ * timestamp and a category and may write them to stderr, as well as the frames added
+ * to a video (`Append frame 12`). Unknown lines are ignored:
  * the parser never throws.
  */
 final class ProgressParser
@@ -100,6 +101,9 @@ final class ProgressParser
 
         if (preg_match('/(?:^|[\s|:])Saved: [\'"](.+?)[\'"]/', $line, $matches) === 1) {
             $saved = $matches[1];
+            $this->frameSaved();
+        } elseif (preg_match('/(?:^|[\s|:])Append frame -?\d+(?=\s|$)/', $line) === 1) {
+            // A frame added to a video (renderVideo()): it is done, but no file is saved.
             $this->frameSaved();
         } elseif (preg_match('/(?:^|[\s|:])Fra:\s*(-?\d+)(?=\s|\||$)/', $line, $matches) === 1) {
             $this->frameStatus((int) $matches[1], $line);

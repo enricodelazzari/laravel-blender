@@ -37,6 +37,7 @@ use Maize\Blender\Testing\BlenderFake;
  * @method static void assertNotRan(\Closure|string $callback)
  * @method static void assertNothingRan()
  * @method static void assertRendered(?string $file = null, ?\Closure $callback = null)
+ * @method static void assertRenderedVideo(?string $file = null, ?string $output = null)
  * @method static void assertConverted(string $input, string $output)
  * @method static void assertInspected(string $file)
  * @method static void assertThumbnailed(string $input, ?string $output = null)
