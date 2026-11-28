@@ -243,6 +243,23 @@ it('parses the progress of a video render', function () {
         ->toBe(['/tmp/render/clip.mp4']);
 });
 
+it('parses the progress of a Blender 5 video render without status lines', function () {
+    $output = <<<'OUT'
+        00:00.239  blend            | Read blend: "/tmp/cube.blend"
+        00:00.302  render           | Video append frame 1
+        00:00.306  render           | Video append frame 2
+        00:00.309  render           | Video append frame 3
+        Saved: '/tmp/videos/cube.mp4'
+        OUT;
+
+    $reported = parseOutput($output."\n", totalFrames: 3, type: 'err');
+
+    expect(percents($reported))->toBe([33.33, 66.67, 100.0, 100.0])
+        ->and(array_map(fn (RenderProgress $progress) => [$progress->frame, $progress->framesCompleted], $reported))
+        ->toBe([[1, 1], [2, 2], [3, 3], [3, 3]])
+        ->and(end($reported)->savedFile)->toBe('/tmp/videos/cube.mp4');
+});
+
 it('counts the frames of a range', function (?int $start, ?int $end, ?int $step, ?int $expected) {
     expect(FrameCount::ofRange($start, $end, $step))->toBe($expected);
 })->with([
