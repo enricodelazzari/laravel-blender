@@ -15,7 +15,10 @@ use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\InvalidArgument;
+use Maize\Blender\Progress\FrameCount;
+use Maize\Blender\Progress\RenderProgress;
 use Maize\Blender\Support\ConfigValue;
+use Maize\Blender\Support\InvocationObserver;
 use Maize\Blender\Support\VersionCache;
 
 /**
@@ -98,6 +101,12 @@ class PendingBlender
 
     /** @var array<int, Closure(PendingProcess): mixed> */
     protected array $processCallbacks = [];
+
+    /** @var array<int, Closure(RenderProgress): mixed> */
+    protected array $progressCallbacks = [];
+
+    /** @var array<int, Closure(string, RenderProgress): mixed> */
+    protected array $frameSavedCallbacks = [];
 
     /**
      * @param  array<string, mixed>  $config
@@ -570,6 +579,30 @@ class PendingBlender
     }
 
     /**
+     * Report the render progress, parsed in real time from Blender's output.
+     *
+     * @param  Closure(RenderProgress): mixed  $callback
+     */
+    public function onProgress(Closure $callback): static
+    {
+        $this->progressCallbacks[] = $callback;
+
+        return $this;
+    }
+
+    /**
+     * Called for each file saved by Blender (`Saved: '...'`), e.g. every rendered frame.
+     *
+     * @param  Closure(string, RenderProgress): mixed  $callback  Receives the path of the file and the progress.
+     */
+    public function onFrameSaved(Closure $callback): static
+    {
+        $this->frameSavedCallbacks[] = $callback;
+
+        return $this;
+    }
+
+    /**
      * The full command line, as an array of arguments.
      *
      * @return array<int, string>
@@ -729,17 +762,21 @@ class PendingBlender
      */
     public function run(?callable $output = null): BlenderResult
     {
-        return new BlenderResult($this->pendingProcess()->run($this->toArray(), $output));
+        return $this->observer($output)->run(
+            fn (?callable $output): BlenderResult => new BlenderResult($this->pendingProcess()->run($this->toArray(), $output)),
+        );
     }
 
     /**
-     * Start Blender asynchronously.
+     * Start Blender asynchronously. The finished and failed events are fired by `wait()` on the returned process.
      *
      * @param  (callable(string, string): mixed)|null  $output
      */
     public function start(?callable $output = null): InvokedProcess
     {
-        return $this->pendingProcess()->start($this->toArray(), $output);
+        return $this->observer($output)->start(
+            fn (?callable $output): InvokedProcess => $this->pendingProcess()->start($this->toArray(), $output),
+        );
     }
 
     /**
@@ -748,6 +785,22 @@ class PendingBlender
     public function runOrFail(?callable $output = null): BlenderResult
     {
         return $this->run($output)->throw();
+    }
+
+    /**
+     * Observes an invocation: composes the output callback (render progress + the given callback) and fires the events.
+     *
+     * @param  (callable(string, string): mixed)|null  $output
+     */
+    protected function observer(?callable $output): InvocationObserver
+    {
+        return new InvocationObserver(
+            $this,
+            $output,
+            $this->progressCallbacks,
+            $this->frameSavedCallbacks,
+            FrameCount::of($this->render, $this->still !== null),
+        );
     }
 
     public function pendingProcess(): PendingProcess

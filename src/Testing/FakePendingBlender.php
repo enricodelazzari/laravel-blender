@@ -25,13 +25,17 @@ final class FakePendingBlender extends PendingBlender
     #[\Override]
     public function run(?callable $output = null): BlenderResult
     {
-        return $this->fake->handle($this, $output);
+        return $this->observer($output)->run(
+            fn (?callable $output): BlenderResult => $this->fake->handle($this, $output),
+        );
     }
 
     #[\Override]
     public function start(?callable $output = null): InvokedProcess
     {
-        return $this->fake->handleAsync($this, $output);
+        return $this->observer($output)->start(
+            fn (?callable $output): InvokedProcess => $this->fake->handleAsync($this, $output),
+        );
     }
 
     /**

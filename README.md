@@ -451,6 +451,88 @@ while ($process->running()) {
 $result = new \Maize\Blender\BlenderResult($process->wait());
 ```
 
+### Progress and events
+
+`onProgress()` reports the render progress, parsed in real time from Blender's output (stdout and stderr, Blender 4
+status lines such as `Fra:12 Mem:... | Sample 64/128` and the unified logger of Blender 5), and `onFrameSaved()` is
+called for every file Blender saves. Both work together with the output callback given to `run()` or `start()`.
+
+```php
+use Maize\Blender\Progress\RenderProgress;
+
+class RenderShot implements ShouldQueue
+{
+    use Queueable;
+
+    public $timeout = 3600;
+
+    public function __construct(public Shot $shot) {}
+
+    public function handle(): void
+    {
+        Blender::render($this->shot->scene_path)
+            ->output(storage_path("app/shots/{$this->shot->id}/frame_####"))
+            ->animation(1, 250)
+            ->timeout(3500)
+            ->onProgress(function (RenderProgress $progress) {
+                // Throttle the writes: progress is reported for every sample.
+                if ((int) $progress->percent !== $this->shot->progress) {
+                    $this->shot->update(['progress' => (int) $progress->percent]);
+                }
+            })
+            ->onFrameSaved(fn (string $path, RenderProgress $progress) => $this->shot->frames()->create([
+                'number' => $progress->frame,
+                'path' => $path,
+            ]))
+            ->run()
+            ->throw();
+    }
+}
+```
+
+`RenderProgress` is an immutable snapshot: `frame`, `totalFrames`, `framesCompleted`, `samplesDone` / `samplesTotal`
+(Cycles and EEVEE samples), `tilesDone` / `tilesTotal` (when Blender renders in tiles), `percent`, the raw `line` and
+`savedFile` (on `Saved: '...'` lines). `percent` (0 to 100) is the overall progress when the number of frames is
+known, i.e. with `frame()`, `renderStill()` or `animation()` with both a start and an end frame, and never goes backwards;
+otherwise (`animation()` without a range, Python scripts that render) `totalFrames` is `null` and `percent` is the
+progress of the current frame. Lines that do not change the progress are not reported and unknown lines are ignored.
+
+Every invocation (renders, conversions, thumbnails, inspections, scripts) fires Laravel events:
+
+| Event | When | Properties |
+| --- | --- | --- |
+| `Maize\Blender\Events\BlenderStarted` | before the process starts | `blender` (the pending invocation), `command`, `startedAt`, `async` |
+| `Maize\Blender\Events\BlenderFinished` | the process succeeded | `blender`, `result`, `duration` (seconds), `savedFiles`, `startedAt` |
+| `Maize\Blender\Events\BlenderFailed` | the process failed or timed out | `blender`, `result`, `duration`, `startedAt`, `exception` (the timeout, rethrown after the event) |
+
+```php
+use Illuminate\Support\Facades\Event;
+use Maize\Blender\Events\BlenderFailed;
+use Maize\Blender\Events\BlenderFinished;
+
+Event::listen(function (BlenderFinished $event) {
+    Log::info('Blender finished', [
+        'command' => $event->result->command(),
+        'duration' => $event->duration,
+        'files' => count($event->savedFiles),
+    ]);
+
+    Metrics::histogram('blender.duration', $event->duration);
+});
+
+Event::listen(fn (BlenderFailed $event) => Log::warning('Blender failed', [
+    'exit_code' => $event->result->exitCode(),
+    'errors' => $event->result->errors(),
+]));
+```
+
+`run()` (and `runOrFail()`) fire the finished or failed event before returning (or throwing). For processes
+started with `start()`, `BlenderStarted` is fired immediately and the finished or failed event when you call `wait()`
+on the returned process (an `InvokedProcess` that wraps Laravel's one and forwards every other method; `wait()` also
+reports the last progress): a process that is only polled with `running()` fires
+no finished event. The events carry the pending invocation and the process result, which can not be serialized:
+listen to them with synchronous listeners (dispatch a job with the data you need if the work is slow).
+
 ### Advanced
 
 ```php
@@ -518,6 +600,23 @@ Blender::assertNothingRan();
 You can also pass a closure that receives the recorded invocation and returns a result (or `null` to use the default),
 and call `->preventStrayInvocations()` to throw when an invocation has no matching fake result.
 `Blender::fake()` also replaces `Maize\Blender\Blender` in the container, so injected instances are faked too.
+
+The fake fires the same events as real invocations, so `Event::fake()` and your listeners work with it, and
+`onProgress()` / `onFrameSaved()` are called when the fake output contains progress or `Saved: '...'` lines:
+
+```php
+use Illuminate\Support\Facades\Event;
+use Maize\Blender\Events\BlenderFinished;
+
+Event::fake();
+Blender::fake([
+    '/scenes/*.blend' => Blender::result(output: "Fra:1 Mem:9.71M | Scene, ViewLayer | Sample 8/8", savedFiles: ['/renders/frame_0001.png']),
+]);
+
+// ... run your code
+
+Event::assertDispatched(BlenderFinished::class, fn (BlenderFinished $event) => $event->savedFiles === ['/renders/frame_0001.png']);
+```
 
 Since the package runs Blender through Laravel's `Process` facade, `Process::fake()` and its assertions work as well:
 

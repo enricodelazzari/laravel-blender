@@ -1,0 +1,241 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Maize\Blender\Progress;
+
+/**
+ * Parses the output of Blender in real time and reports the render progress.
+ *
+ * It is fed with the chunks received by the process output callback (stdout
+ * and stderr are buffered separately, lines may be split across chunks) and
+ * understands the render status lines of Blender 4 (`Fra:12 Mem:... | Sample 64/128`)
+ * and the unified logger of Blender 5, which prefixes the same messages with a
+ * timestamp and a category and may write them to stderr. Unknown lines are ignored:
+ * the parser never throws.
+ */
+final class ProgressParser
+{
+    /**
+     * Partial lines longer than this are not render status lines: they are dropped.
+     */
+    private const int MAX_LINE_LENGTH = 65536;
+
+    /** @var array<string, string> */
+    private array $buffers = [];
+
+    private ?int $frame = null;
+
+    private ?int $samplesDone = null;
+
+    private ?int $samplesTotal = null;
+
+    private ?int $tilesDone = null;
+
+    private ?int $tilesTotal = null;
+
+    /**
+     * Whether Blender reported the current frame as finished.
+     */
+    private bool $finished = false;
+
+    /**
+     * Whether the current frame is counted in $framesCompleted (it was saved).
+     */
+    private bool $closed = false;
+
+    private int $framesCompleted = 0;
+
+    private float $percent = 0.0;
+
+    /**
+     * Signature of the last reported snapshot, to skip lines that do not change the progress.
+     */
+    private ?string $last = null;
+
+    public function __construct(private readonly ?int $totalFrames = null) {}
+
+    /**
+     * Feed a chunk of output and get the progress it reports.
+     *
+     * @return array<int, RenderProgress>
+     */
+    public function feed(string $type, string $chunk): array
+    {
+        $buffer = ($this->buffers[$type] ?? '').$chunk;
+        $lines = preg_split('/\r\n|\r|\n/', $buffer);
+
+        if ($lines === false) {
+            $this->buffers[$type] = '';
+
+            return [];
+        }
+
+        $partial = (string) array_pop($lines);
+        $this->buffers[$type] = strlen($partial) > self::MAX_LINE_LENGTH ? '' : $partial;
+
+        return $this->parseLines($lines);
+    }
+
+    /**
+     * Parse the partial lines still buffered, once the process has exited.
+     *
+     * @return array<int, RenderProgress>
+     */
+    public function flush(): array
+    {
+        $lines = array_values(array_filter($this->buffers, fn (string $line): bool => $line !== ''));
+        $this->buffers = [];
+
+        return $this->parseLines($lines);
+    }
+
+    /**
+     * Parse a complete output line: null when it does not change the progress.
+     */
+    public function parseLine(string $line): ?RenderProgress
+    {
+        $saved = null;
+
+        if (preg_match('/(?:^|[\s|:])Saved: [\'"](.+?)[\'"]/', $line, $matches) === 1) {
+            $saved = $matches[1];
+            $this->frameSaved();
+        } elseif (preg_match('/(?:^|[\s|:])Fra:(-?\d+)(?=\s|\||$)/', $line, $matches) === 1) {
+            $this->frameStatus((int) $matches[1], $line);
+        } else {
+            return null;
+        }
+
+        $this->percent = $this->computePercent();
+
+        $progress = new RenderProgress(
+            frame: $this->frame,
+            totalFrames: $this->totalFrames,
+            framesCompleted: $this->framesCompleted,
+            samplesDone: $this->samplesDone,
+            samplesTotal: $this->samplesTotal,
+            tilesDone: $this->tilesDone,
+            tilesTotal: $this->tilesTotal,
+            percent: $this->percent,
+            line: $line,
+            savedFile: $saved,
+        );
+
+        $signature = implode(':', [$this->frame, $this->framesCompleted, $this->samplesDone, $this->samplesTotal, $this->tilesDone, $this->tilesTotal, $this->percent]);
+
+        if ($saved === null && $signature === $this->last) {
+            return null;
+        }
+
+        $this->last = $signature;
+
+        return $progress;
+    }
+
+    /**
+     * @param  array<int, string>  $lines
+     * @return array<int, RenderProgress>
+     */
+    private function parseLines(array $lines): array
+    {
+        $reported = [];
+
+        foreach ($lines as $line) {
+            $line = trim($line);
+
+            if ($line === '') {
+                continue;
+            }
+
+            $progress = $this->parseLine($line);
+
+            if ($progress !== null) {
+                $reported[] = $progress;
+            }
+        }
+
+        return $reported;
+    }
+
+    private function frameStatus(int $frame, string $line): void
+    {
+        if ($frame !== $this->frame) {
+            // A new frame: the previous one is done, even if Blender did not report it as saved.
+            if ($this->frame !== null && ! $this->closed) {
+                $this->framesCompleted++;
+            }
+
+            $this->frame = $frame;
+            $this->samplesDone = $this->samplesTotal = $this->tilesDone = $this->tilesTotal = null;
+            $this->finished = $this->closed = false;
+        }
+
+        // Cycles: "Sample 64/128" (Blender 3+), EEVEE: "Rendering 3 / 64 samples".
+        if (preg_match('/\bSample\s+(\d+)\s*\/\s*(\d+)/', $line, $matches) === 1
+            || preg_match('/\bRendering\s+(\d+)\s*\/\s*(\d+)\s+samples\b/', $line, $matches) === 1) {
+            [$this->samplesDone, $this->samplesTotal] = self::pair($matches[1], $matches[2]);
+        }
+
+        // "Rendered 3/16 Tiles" (Blender 2.x), "Tile 3/16" (Cycles X with tiled rendering).
+        if (preg_match('/\bRendered\s+(\d+)\s*\/\s*(\d+)\s+Tiles\b/', $line, $matches) === 1
+            || preg_match('/\bTile\s+(\d+)\s*\/\s*(\d+)/', $line, $matches) === 1) {
+            [$this->tilesDone, $this->tilesTotal] = self::pair($matches[1], $matches[2]);
+        }
+
+        if (preg_match('/\|\s*Finished\s*$/', $line) === 1) {
+            $this->finished = true;
+        }
+    }
+
+    private function frameSaved(): void
+    {
+        $this->finished = true;
+
+        if ($this->frame !== null && ! $this->closed) {
+            $this->closed = true;
+            $this->framesCompleted++;
+        }
+    }
+
+    /**
+     * @return array{0: int|null, 1: int|null}
+     */
+    private static function pair(string $done, string $total): array
+    {
+        $total = (int) $total;
+
+        return $total > 0 ? [min((int) $done, $total), $total] : [null, null];
+    }
+
+    /**
+     * Progress of the current frame, from 0 to 1.
+     */
+    private function frameFraction(): float
+    {
+        if ($this->finished) {
+            return 1.0;
+        }
+
+        $samples = $this->samplesDone !== null && $this->samplesTotal !== null ? $this->samplesDone / $this->samplesTotal : null;
+
+        if ($this->tilesDone !== null && $this->tilesTotal !== null) {
+            return $samples === null
+                ? $this->tilesDone / $this->tilesTotal
+                : (max($this->tilesDone - 1, 0) + $samples) / $this->tilesTotal;
+        }
+
+        return $samples ?? 0.0;
+    }
+
+    private function computePercent(): float
+    {
+        if ($this->totalFrames === null || $this->totalFrames < 1) {
+            return round($this->frameFraction() * 100, 2);
+        }
+
+        $done = $this->framesCompleted + ($this->closed || $this->frame === null ? 0 : $this->frameFraction());
+
+        // Never go backwards: a frame counted as completed may report a few more status lines.
+        return max($this->percent, round(min($done / $this->totalFrames, 1.0) * 100, 2));
+    }
+}
