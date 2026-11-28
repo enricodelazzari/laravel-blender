@@ -35,6 +35,7 @@ Blender::inspect(storage_path('models/chair.glb'));
   Blender 4.x and 5.x are supported; CI runs the integration tests against Blender 4.2 LTS, 4.5 LTS, 5.2 LTS and 5.3. The [official builds](https://www.blender.org/download/) are recommended:
   distribution packages often ship without some importers/exporters (e.g. USD) or without NumPy, which is
   required by the glTF add-on.
+- Rendering with EEVEE or Workbench needs OpenGL, see [Headless servers and GPUs](#headless-servers-and-gpus).
 
 ### Installing Blender on a server
 
@@ -46,6 +47,21 @@ ln -s /opt/blender-4.2.3-linux-x64/blender /usr/local/bin/blender
 # Runtime libraries needed by Blender on a minimal Debian/Ubuntu image
 apt-get install -y libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6
 ```
+
+### Headless servers and GPUs
+
+- **Cycles on the CPU works everywhere** and needs no display or graphics driver. It is the engine used by default for thumbnails.
+- **EEVEE and Workbench need OpenGL/EGL**, provided by a GPU or by a software renderer. On a server without one Blender fails or crashes when rendering with them.
+  Install a software fallback (e.g. Mesa's llvmpipe through `libegl1`, `libgl1` and `libgl1-mesa-dri` on Debian/Ubuntu) and, if Blender still cannot create an OpenGL context, run your worker under a virtual display with `xvfb-run`.
+- **Using the GPU with Cycles**: choose the device with `cyclesDevice()`, one of `CUDA`, `OPTIX`, `HIP`, `ONEAPI` or `METAL`. Append `+CPU` to use the CPU too.
+
+  ```php
+  Blender::render('scene.blend')->engine('CYCLES')->cyclesDevice('OPTIX')->run();
+  Blender::render('scene.blend')->engine('CYCLES')->cyclesDevice('CUDA+CPU')->run();
+  ```
+
+- **Docker**: to expose NVIDIA GPUs to the container install the NVIDIA Container Toolkit on the host and start the container with `--gpus all`.
+- **Denoising** requires OpenImageDenoise: the official builds include it, distribution packages may not.
 
 ## Installation
 
