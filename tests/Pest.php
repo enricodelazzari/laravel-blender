@@ -28,6 +28,17 @@ function temporaryDirectory(): string
 }
 
 /**
+ * Normalize directory separators, so that paths reported by Blender can be compared on Windows too.
+ *
+ * @param  string|array<int, string>  $path
+ * @return string|array<int, string>
+ */
+function slashes(string|array $path): string|array
+{
+    return str_replace('\\', '/', $path);
+}
+
+/**
  * Decode the arguments of a generated `laravel_blender` Python step of a command
  * (e.g. "apply_render_settings"), or null when the command has no such step.
  *

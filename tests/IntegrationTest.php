@@ -106,7 +106,7 @@ it('renders a frame', function () {
         ->run()
         ->throw();
 
-    expect($result->savedFiles())->toBe([$this->directory.'/render/frame_0001.png'], $result->output().PHP_EOL.$result->errorOutput())
+    expect(slashes($result->savedFiles()))->toBe(slashes([$this->directory.'/render/frame_0001.png']), $result->output().PHP_EOL.$result->errorOutput())
         ->and($this->directory.'/render/frame_0001.png')->toBeFile();
 });
 
@@ -145,7 +145,7 @@ it('renders with fluent render settings', function () {
 
     $image = $this->directory.'/render/frame_0001.png';
 
-    expect($result->savedFiles())->toBe([$image])
+    expect(slashes($result->savedFiles()))->toBe(slashes([$image]))
         ->and(array_slice(getimagesize($image), 0, 2))->toBe([40, 30])
         ->and(pngColorType($image))->toBe(6)
         ->and(transparentPixel($image, 0, 0))->not->toBeFalse();
@@ -166,8 +166,8 @@ it('renders a still image with the requested camera', function () {
         ->run()
         ->throw();
 
-    expect($result->json('output'))->toBe($output)
-        ->and($result->savedFiles())->toBe([$output])
+    expect(slashes($result->json('output')))->toBe(slashes($output))
+        ->and(slashes($result->savedFiles()))->toBe(slashes([$output]))
         ->and(getimagesize($output))->toMatchArray([0 => 32, 1 => 24, 'mime' => 'image/jpeg']);
 });
 
@@ -183,7 +183,7 @@ it('renders thumbnails', function (string $format) {
 
     $thumbnail = Blender::thumbnail($model, $this->directory."/thumbs/{$format}.png", 64, ['samples' => 4]);
 
-    expect($thumbnail)->toBe($this->directory."/thumbs/{$format}.png")
+    expect(slashes($thumbnail))->toBe(slashes($this->directory."/thumbs/{$format}.png"))
         ->and(array_slice(getimagesize($thumbnail), 0, 2))->toBe([64, 64])
         ->and(pngColorType($thumbnail))->toBe(6)
         ->and(transparentPixel($thumbnail, 0, 0))->not->toBeFalse()
