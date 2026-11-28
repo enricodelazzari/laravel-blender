@@ -32,7 +32,7 @@ enum Engine: string
     {
         $identifier = $engine instanceof self ? $engine->value : $engine;
 
-        return in_array($identifier, ['BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'], true);
+        return in_array($identifier, [self::Eevee->value, self::EeveeNext->value], true);
     }
 
     /**
@@ -48,7 +48,7 @@ enum Engine: string
         }
 
         return version_compare($version, '4.2', '>=') && version_compare($version, '5.0', '<')
-            ? 'BLENDER_EEVEE_NEXT'
-            : 'BLENDER_EEVEE';
+            ? self::EeveeNext->value
+            : self::Eevee->value;
     }
 }
