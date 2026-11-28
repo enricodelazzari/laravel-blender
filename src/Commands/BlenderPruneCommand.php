@@ -43,9 +43,11 @@ final class BlenderPruneCommand extends Command
                 continue;
             }
 
-            $dryRun
-                ? $this->components->twoColumnDetail($workspace, '<fg=yellow>would be deleted</>')
-                : $files->deleteDirectory($workspace);
+            if ($dryRun) {
+                $this->components->twoColumnDetail($workspace, '<fg=yellow>would be deleted</>');
+            } else {
+                $files->deleteDirectory($workspace);
+            }
 
             $pruned++;
         }

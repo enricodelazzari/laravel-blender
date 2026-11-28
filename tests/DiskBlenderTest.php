@@ -23,14 +23,14 @@ afterEach(function () {
     expect(glob($this->temporary.'/*'))->toBe([]);
 });
 
-/**
- * The value following the given option in a faked command.
- */
 function localPath(string $path): string
 {
     return str_replace('/', DIRECTORY_SEPARATOR, $path);
 }
 
+/**
+ * The value of the given option in a faked command, in both the `--option value` and `--option=value` forms.
+ */
 function argument(PendingProcess $process, string $option): string
 {
     foreach ($process->command as $position => $argument) {

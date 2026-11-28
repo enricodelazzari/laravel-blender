@@ -30,6 +30,8 @@ final class BlenderServiceProvider extends PackageServiceProvider
     #[\Override]
     public function packageRegistered(): void
     {
-        $this->app->bind(Blender::class, fn (Application $app): Blender => new Blender(ConfigValue::stringKeyed($app->make('config')->get('blender', []))));
+        $this->app->bind(Blender::class, fn (Application $app): Blender => new Blender(
+            ConfigValue::stringKeyed($app->make('config')->get('blender', [])),
+        ));
     }
 }

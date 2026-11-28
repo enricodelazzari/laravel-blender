@@ -82,7 +82,7 @@ final class BlenderResult
 
         $exception = new BlenderProcessFailed($this);
 
-        if ($callback) {
+        if ($callback !== null) {
             $callback($this, $exception);
         }
 
@@ -109,7 +109,7 @@ final class BlenderResult
      */
     public function savedFiles(): array
     {
-        preg_match_all("/(?:^|[\s|:])Saved: ['\"](.+?)['\"]/m", $this->output().PHP_EOL.$this->errorOutput(), $matches);
+        preg_match_all("/(?:^|[\s|:])Saved: ['\"](.+?)['\"]/m", $this->combinedOutput(), $matches);
 
         return array_values(array_unique($matches[1]));
     }
@@ -124,9 +124,7 @@ final class BlenderResult
         $errors = [];
         $traceback = null;
 
-        $lines = preg_split('/\R/', $this->output().PHP_EOL.$this->errorOutput()) ?: [];
-
-        foreach ($lines as $line) {
+        foreach (preg_split('/\R/', $this->combinedOutput()) ?: [] as $line) {
             if ($traceback !== null) {
                 $traceback[] = $line;
 
@@ -188,8 +186,16 @@ final class BlenderResult
 
     private function hasFatalMessages(): bool
     {
-        $output = $this->output().PHP_EOL.$this->errorOutput();
+        $output = $this->combinedOutput();
 
         return array_any(self::FATAL_MESSAGES, fn (string $message): bool => str_contains($output, $message));
+    }
+
+    /**
+     * Standard output and error output: Blender writes its messages to either.
+     */
+    private function combinedOutput(): string
+    {
+        return $this->output().PHP_EOL.$this->errorOutput();
     }
 }
