@@ -104,6 +104,14 @@ return [
     // Base directory of the temporary working directories used by Blender::disk() (null for the system temp dir)
     'temporary_directory' => env('BLENDER_TEMPORARY_DIRECTORY', storage_path('app/blender-tmp')),
 
+    // Maximum number of Blender processes running at the same time, see "Concurrency"
+    'concurrency' => [
+        'limit' => env('BLENDER_MAX_PROCESSES'),            // null means no limit
+        'store' => env('BLENDER_LOCK_STORE'),               // cache store with atomic locks (null for the default one)
+        'wait' => env('BLENDER_CONCURRENCY_WAIT', 600),     // seconds to wait for a free slot
+        'lock_ttl' => env('BLENDER_LOCK_TTL'),              // null means the process timeout + 60 seconds
+    ],
+
     // Extra environment variables passed to every Blender process
     'environment' => [],
 ];
@@ -433,6 +441,64 @@ class RenderProductPreview implements ShouldQueue
 }
 ```
 
+### Concurrency
+
+A single Blender process can use several GB of memory and every core of the machine: a few queue workers
+rendering at the same time are enough to exhaust a server. Set `BLENDER_MAX_PROCESSES` to cap the number of
+Blender processes running at the same time across every worker, web server and machine sharing the lock store:
+
+```dotenv
+BLENDER_MAX_PROCESSES=2
+BLENDER_LOCK_STORE=redis
+BLENDER_CONCURRENCY_WAIT=600
+```
+
+Before starting, every invocation (`run()`, `start()` and everything built on them: `convert()`, `thumbnail()`,
+`inspect()`, `Blender::disk()`, ...) takes one of the `limit` slots, waiting up to `wait` seconds for a free one.
+When none becomes available a `Maize\Blender\Exceptions\ConcurrencyLimitReached` exception is thrown (the process
+is never started): in a queued job, let it fail and be retried, or release the job back to the queue. The slot is
+released when the process ends, also when it fails or throws. Without a limit (the default) processes start right
+away and the cache is never used.
+
+The slots are [atomic cache locks](https://laravel.com/docs/cache#atomic-locks) named `laravel-blender:slot:{n}`,
+so the store must support locks and be shared by everything running Blender: `redis`, `memcached`, `database` or
+`dynamodb`. `file` only works for processes on the same machine and `array` only within a single PHP process (tests).
+Each slot has an owner token, so a process never releases a slot it does not hold, and a TTL (`lock_ttl`, by default
+the process timeout plus 60 seconds, or one day with `forever()`): if a worker is killed while Blender runs, its slot
+is freed when the TTL expires. Set `lock_ttl` when your processes have no timeout and can run longer than a day.
+
+Per invocation:
+
+```php
+// Wait at most 30 seconds for a free slot (0 to try only once)
+Blender::render($blendFile)->waitForSlot(30)->run();
+
+// Run only when no other Blender process is running, e.g. a huge render that needs all the memory
+Blender::render($hugeScene)->exclusive()->run();
+
+// Ignore the limit (e.g. for a quick script), or set one for this invocation only
+Blender::open($file)->withoutConcurrencyLimit()->run();
+Blender::open($file)->concurrencyLimit(1)->run();
+```
+
+An exclusive process first takes the `laravel-blender:exclusive` lock, which stops other processes from taking
+new slots (and other exclusive processes from starting), then waits for the running processes to finish and takes
+every slot. Waiting processes can not starve it, and it never runs alongside another Blender process. It has no
+effect without a limit. The slots are shared by every invocation: when you change the limit per invocation, use
+the same value everywhere.
+
+**Asynchronous processes**: `start()` returns a process that holds its slot until it ends. The slot is released
+when `wait()` returns, when `running()` reports that the process ended, when it is stopped with `stop()` and when
+the returned object is destroyed (which also stops the Blender process). If you never wait for it and keep the
+object around, the slot is only freed by the TTL. `start()` waits for a slot like `run()` does, so starting more
+processes than the limit from the same PHP process, without waiting for the previous ones, ends with a
+`ConcurrencyLimitReached` exception.
+
+**Queue workers and Octane**: nothing is kept in memory between invocations, so long running workers and Octane are
+safe. Make sure the job `timeout` covers both the time spent waiting for a slot and the Blender timeout, and keep
+`retry_after` higher than that: a job killed while it holds a slot (or, for an exclusive process, while it
+waits for the slots) keeps it until the TTL expires.
+
 ### Asynchronous processes and real time output
 
 ```php
@@ -517,6 +583,8 @@ Blender::assertNothingRan();
 
 You can also pass a closure that receives the recorded invocation and returns a result (or `null` to use the default),
 and call `->preventStrayInvocations()` to throw when an invocation has no matching fake result.
+Faked invocations never take a concurrency slot, so no lock store is needed in your tests: the settings of
+each invocation (`exclusive()`, `waitForSlot()`, ...) are available with `$run->pending()->concurrency()`.
 `Blender::fake()` also replaces `Maize\Blender\Blender` in the container, so injected instances are faked too.
 
 Since the package runs Blender through Laravel's `Process` facade, `Process::fake()` and its assertions work as well:
