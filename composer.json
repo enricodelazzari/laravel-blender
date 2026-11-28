@@ -12,7 +12,7 @@
         "cycles"
     ],
     "homepage": "https://github.com/maize-tech/laravel-blender",
-    "license": "MIT",
+    "license": "MIT AND GPL-3.0-or-later",
     "authors": [
         {
             "name": "Enrico De Lazzari",

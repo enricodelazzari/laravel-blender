@@ -1,3 +1,9 @@
+# SPDX-FileCopyrightText: 2026 MAIZE SRL <info@maize.io>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# These scripts run inside Blender and use its Python API (bpy), so they are
+# licensed under the GNU GPL like Blender itself. See resources/scripts/LICENSE.
+
 """
 Helpers shared by the laravel-blender Python scripts.
 

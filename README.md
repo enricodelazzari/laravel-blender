@@ -565,4 +565,10 @@ Blender is a registered trademark of the Blender Foundation. This package is not
 
 ## License
 
-The MIT License (MIT). Please see [License File](LICENSE.md) for more information.
+The PHP code of the package is released under the MIT License (MIT). Please see [License File](LICENSE.md) for more information.
+
+The Python scripts in [`resources/scripts`](resources/scripts) run inside Blender and use its Python API (`bpy`):
+following the [Blender Foundation's position](https://www.blender.org/support/faq/) on scripts that use the API,
+they are released under the [GNU General Public License v3.0 or later](resources/scripts/LICENSE).
+The PHP code does not include or link to Blender or the scripts: it only starts Blender as a separate process
+and passes the scripts to it, which is why it can be released under the MIT License.
