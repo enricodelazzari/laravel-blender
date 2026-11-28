@@ -32,7 +32,8 @@ enum Engine: string
     {
         $identifier = $engine instanceof self ? $engine->value : $engine;
 
-        return in_array($identifier, [self::Eevee->value, self::EeveeNext->value], true);
+        // String identifiers on purpose: the EeveeNext case is deprecated and must not be referenced.
+        return in_array($identifier, ['BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'], true);
     }
 
     /**
@@ -48,7 +49,7 @@ enum Engine: string
         }
 
         return version_compare($version, '4.2', '>=') && version_compare($version, '5.0', '<')
-            ? self::EeveeNext->value
-            : self::Eevee->value;
+            ? 'BLENDER_EEVEE_NEXT'
+            : 'BLENDER_EEVEE';
     }
 }
