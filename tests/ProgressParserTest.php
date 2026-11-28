@@ -225,6 +225,31 @@ it('never reports a decreasing overall progress', function () {
         ->and(end($percents))->toBe(83.33);
 });
 
+it('counts every render of the same frame saved to another file', function () {
+    $view = fn (string $file) => <<<OUT
+        Fra:1 Mem:10.63M (Peak 10.63M) | Time:00:00.00 | Mem:1.09M, Peak:1.09M | Scene, ViewLayer | Sample 0/4
+        Fra:1 Mem:10.69M (Peak 10.69M) | Time:00:00.02 | Mem:1.12M, Peak:1.12M | Scene, ViewLayer | Sample 4/4
+        Saved: '{$file}'
+
+        OUT;
+
+    $reported = parseOutput($view('/tmp/front.png').$view('/tmp/side.png').$view('/tmp/top.png'), totalFrames: 3);
+
+    expect(end($reported)->framesCompleted)->toBe(3)
+        ->and(end($reported)->percent)->toBe(100.0);
+});
+
+it('does not count the other files saved along with a frame', function () {
+    $output = "Fra:1 Mem:1M | Sample 4/4\nSaved: '/tmp/frame_0001.png'\nSaved: '/tmp/depth_0001.exr'\nSaved: '/tmp/frame_0001.png'\n"
+        ."Fra:2 Mem:1M | Sample 4/4\nSaved: '/tmp/frame_0002.png'\nSaved: '/tmp/depth_0002.exr'\n";
+
+    $reported = parseOutput($output, totalFrames: 4);
+
+    expect(end($reported)->framesCompleted)->toBe(2)
+        ->and(end($reported)->percent)->toBe(50.0)
+        ->and(array_values(array_filter(array_map(fn (RenderProgress $progress) => $progress->savedFile, $reported))))->toHaveCount(5);
+});
+
 it('counts the frames to render', function (array $render, bool $still, ?int $expected) {
     expect(FrameCount::of($render, $still))->toBe($expected);
 })->with([

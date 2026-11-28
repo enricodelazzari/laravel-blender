@@ -18,6 +18,7 @@ You can use them in your own scripts too:
 
 import base64
 import json
+import math
 import os
 import sys
 
@@ -227,6 +228,89 @@ def apply_render_settings(settings=None, **kwargs):
     return target
 
 
+GEOMETRY = {"MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD", "VOLUME"}
+
+THUMBNAIL_LIGHTS = ("LaravelBlenderKeyLight", "LaravelBlenderFillLight")
+
+
+def visible_corners():
+    """The world space corners of the bounding boxes of the visible geometry of the view layer."""
+    from mathutils import Vector
+
+    view_layer = bpy.context.view_layer
+    view_layer.update()
+    objects = [
+        obj for obj in view_layer.objects
+        if obj.type in GEOMETRY and not obj.hide_render and obj.visible_get(view_layer=view_layer)
+    ]
+    if not objects:
+        raise RuntimeError("The file has no visible objects to render.")
+    return [obj.matrix_world @ Vector(corner) for obj in objects for corner in obj.bound_box]
+
+
+def bounds(corners):
+    """The center and the radius of the box enclosing the given points."""
+    from mathutils import Vector
+
+    low = Vector(tuple(min(corner[i] for corner in corners) for i in range(3)))
+    high = Vector(tuple(max(corner[i] for corner in corners) for i in range(3)))
+    return (low + high) / 2, max((high - low).length / 2, 1e-6)
+
+
+def direction(elevation, azimuth):
+    """Unit vector from the center towards a point of view: azimuth 0 is the front (-Y), elevation 90 the top (degrees)."""
+    from mathutils import Vector
+
+    elevation = math.radians(float(elevation))
+    azimuth = math.radians(float(azimuth))
+    return Vector((
+        math.sin(azimuth) * math.cos(elevation),
+        -math.cos(azimuth) * math.cos(elevation),
+        math.sin(elevation),
+    ))
+
+
+def frame_camera(camera, corners, elevation, azimuth, margin, lens=None):
+    """Point the camera at the points from the given angles and move it to fit them, keeping a margin (fraction of the image)."""
+    center, radius = bounds(corners)
+    if lens is not None:
+        camera.data.lens = float(lens)
+    camera.data.clip_start = radius / 1000
+    camera.data.clip_end = radius * 1000
+    camera.rotation_mode = "QUATERNION"
+    camera.rotation_quaternion = (-direction(elevation, azimuth)).to_track_quat("-Z", "Y")
+
+    margin = min(max(float(margin), 0.0), 0.45)
+    scale = 1 / (1 - 2 * margin)
+    fit = [component for corner in corners for component in center + (corner - center) * scale]
+    bpy.context.view_layer.update()
+    location, _ = camera.camera_fit_coords(bpy.context.evaluated_depsgraph_get(), fit)
+    camera.location = location
+
+
+def place_thumbnail_lights(target, corners, azimuth, create=False):
+    """Place the key and fill lights of the thumbnails around the points, following the camera azimuth (degrees)."""
+    center, radius = bounds(corners)
+    lights = (
+        (THUMBNAIL_LIGHTS[0], 4.0, 50, azimuth - 40, 10),
+        (THUMBNAIL_LIGHTS[1], 1.5, 20, azimuth + 70, 20),
+    )
+    for name, energy, elevation, light_azimuth, size in lights:
+        light = bpy.data.objects.get(name)
+        if light is None:
+            if not create:
+                continue
+            light_data = bpy.data.lights.new(name, "SUN")
+            light_data.energy = energy
+            light_data.angle = math.radians(size)
+            light = bpy.data.objects.new(name, light_data)
+            target.collection.objects.link(light)
+        towards = direction(elevation, light_azimuth)
+        light.location = center + towards * radius * 4
+        light.rotation_mode = "QUATERNION"
+        light.rotation_quaternion = (-towards).to_track_quat("-Z", "Y")
+
+
 IMAGE_FORMATS = {
     ".png": "PNG",
     ".jpg": "JPEG",
@@ -247,8 +331,41 @@ def render_still(path, scene_name=None):
     Render the current frame and save it to exactly `path` (no frame number
     is added). The image format is guessed from the extension, when known.
     """
-    path = os.path.abspath(path)
+    info = _render_image(path, scene(scene_name))
+    output(info)
+    return info["output"]
+
+
+def render_views(views, scene_name=None):
+    """
+    Render the scene from several points of view, each one saved to exactly its path:
+    the camera of the scene is framed on the visible objects for every view, and the
+    lights of the thumbnails (if any) follow it. Each view is a dict with path,
+    elevation, azimuth, margin, lens and transparent (degrees, fraction of the image, millimeters).
+    """
     target = scene(scene_name)
+    camera = target.camera
+    if camera is None:
+        raise RuntimeError("The scene %s has no camera." % target.name)
+    corners = visible_corners()
+
+    outputs = []
+    for view in views:
+        frame_camera(camera, corners, view["elevation"], view["azimuth"], view["margin"], view.get("lens"))
+        place_thumbnail_lights(target, corners, float(view["azimuth"]))
+        if view.get("transparent") is not None:
+            target.render.film_transparent = bool(view["transparent"])
+        info = _render_image(view["path"], target)
+        info.update(elevation=view["elevation"], azimuth=view["azimuth"])
+        outputs.append(info)
+
+    output({"outputs": outputs})
+    return [info["output"] for info in outputs]
+
+
+def _render_image(path, target):
+    """Render the current frame of the scene into exactly `path` and describe the image."""
+    path = os.path.abspath(path)
     image_settings = target.render.image_settings
     file_format = IMAGE_FORMATS.get(extension(path))
     if file_format is not None and image_settings.file_format != file_format:
@@ -264,11 +381,11 @@ def render_still(path, scene_name=None):
 
     percentage = target.render.resolution_percentage / 100
     print("Saved: '%s'" % path)
-    output({
+    sys.stdout.flush()
+    return {
         "output": path,
         "scene": target.name,
         "frame": target.frame_current,
         "width": int(target.render.resolution_x * percentage),
         "height": int(target.render.resolution_y * percentage),
-    })
-    return path
+    }

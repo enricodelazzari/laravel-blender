@@ -160,3 +160,16 @@ it('fakes thumbnails and still renders', function () {
 
     expect(fn () => $fake->assertThumbnailed('/in/other.glb'))->toThrow(ExpectationFailedException::class);
 });
+
+it('fakes thumbnails from several points of view', function () {
+    $fake = Blender::fake();
+
+    expect(Blender::thumbnails('/in/chair.glb', ['/out/front.png' => ['azimuth' => 0], '/out/side.png' => ['azimuth' => 90]]))
+        ->toBe(['/out/front.png', '/out/side.png'])
+        ->and($fake->recorded()[0]->viewPaths())->toBe(['/out/front.png', '/out/side.png']);
+
+    $fake->assertThumbnailed('/in/chair.glb');
+    $fake->assertThumbnailed('/in/chair.glb', '/out/side.png');
+
+    expect(fn () => $fake->assertThumbnailed('/in/chair.glb', '/out/back.png'))->toThrow(ExpectationFailedException::class);
+});

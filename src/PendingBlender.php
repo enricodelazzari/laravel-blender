@@ -88,6 +88,13 @@ class PendingBlender
      */
     protected ?string $still = null;
 
+    /**
+     * The points of view rendered by `renderViews()`, each one to its exact path.
+     *
+     * @var array<int, array{path: string, elevation: float, azimuth: float, margin: float, lens: float|null, transparent: bool|null}>|null
+     */
+    protected ?array $views = null;
+
     /** @var array<int, string> */
     protected array $arguments = [];
 
@@ -352,7 +359,7 @@ class PendingBlender
         }
 
         $this->render = ['--render-frame', implode(',', array_map('strval', $frames))];
-        $this->still = null;
+        $this->still = $this->views = null;
 
         return $this;
     }
@@ -371,7 +378,7 @@ class PendingBlender
         }
 
         $this->render = [...$render, '--render-anim'];
-        $this->still = null;
+        $this->still = $this->views = null;
 
         return $this;
     }
@@ -379,12 +386,50 @@ class PendingBlender
     /**
      * Render the current frame and save it to exactly the given path: no frame
      * number is added and the image format is guessed from the extension
-     * (png, jpg, webp, tiff, exr, ...). Replaces `frame()` and `animation()`.
+     * (png, jpg, webp, tiff, exr, ...). Replaces `frame()`, `animation()` and `renderViews()`.
      */
     public function renderStill(string $path): static
     {
         $this->still = $path;
         $this->render = [];
+        $this->views = null;
+
+        return $this;
+    }
+
+    /**
+     * Render the current frame from several points of view, each one saved to exactly its path
+     * (the format is guessed from the extension): for every view the camera of the scene is
+     * pointed at the visible objects from the given angles (degrees: azimuth 0 is the front view,
+     * elevation 90 the top view) and moved to fit them, keeping a margin (fraction of the image).
+     * The lights added by the thumbnails follow it. Replaces `frame()`, `animation()` and `renderStill()`.
+     *
+     * @param  array<int, array{path: string, elevation?: float, azimuth?: float, margin?: float, lens?: float|null, transparent?: bool|null}>  $views
+     */
+    public function renderViews(array $views): static
+    {
+        if ($views === []) {
+            throw new InvalidArgumentException('At least one view is required.');
+        }
+
+        $this->views = array_map(function (array $view): array {
+            InvalidArgument::assertNoNullBytes($view['path'], 'view path');
+
+            if (($view['lens'] ?? null) !== null && $view['lens'] <= 0) {
+                throw new InvalidArgumentException('The focal length of a view must be greater than 0.');
+            }
+
+            return [
+                'path' => $view['path'],
+                'elevation' => $view['elevation'] ?? 25.0,
+                'azimuth' => $view['azimuth'] ?? 35.0,
+                'margin' => $view['margin'] ?? 0.08,
+                'lens' => $view['lens'] ?? null,
+                'transparent' => $view['transparent'] ?? null,
+            ];
+        }, array_values($views));
+        $this->render = [];
+        $this->still = null;
 
         return $this;
     }
@@ -740,7 +785,7 @@ class PendingBlender
 
     /**
      * The Python steps: the user scripts, then the generated steps applying
-     * the render settings and rendering the still image, if any.
+     * the render settings and rendering the still image or the views, if any.
      *
      * @return array<int, array{0: string, 1: string}>
      */
@@ -758,6 +803,13 @@ class PendingBlender
         if ($this->still !== null) {
             $steps[] = ['--python-expr', $this->helperCall('render_still', [
                 'path' => $this->still,
+                'scene_name' => $this->scene,
+            ])];
+        }
+
+        if ($this->views !== null) {
+            $steps[] = ['--python-expr', $this->helperCall('render_views', [
+                'views' => $this->views,
                 'scene_name' => $this->scene,
             ])];
         }
@@ -874,7 +926,7 @@ class PendingBlender
             $output,
             $this->progressCallbacks,
             $this->frameSavedCallbacks,
-            FrameCount::of($this->render, $this->still !== null),
+            $this->views === null ? FrameCount::of($this->render, $this->still !== null) : count($this->views),
         );
     }
 

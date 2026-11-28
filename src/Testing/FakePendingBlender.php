@@ -66,4 +66,14 @@ final class FakePendingBlender extends PendingBlender
     {
         return $this->still;
     }
+
+    /**
+     * The exact paths of the views this invocation renders (`renderViews()`, `thumbnails()`).
+     *
+     * @return array<int, string>
+     */
+    public function viewPaths(): array
+    {
+        return array_column($this->views ?? [], 'path');
+    }
 }
