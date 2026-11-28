@@ -166,3 +166,22 @@ it('rejects unsupported thumbnail formats', function (string $input, string $out
 it('rejects unknown thumbnail options', function () {
     Blender::thumbnailing('model.glb', 'model.png', options: ['angle' => 10]);
 })->throws(InvalidArgumentException::class, 'Unknown thumbnail options [angle]');
+
+it('installs the package', function () {
+    Process::fake(['*' => Process::result('Blender 4.2.3')]);
+
+    $config = config_path('blender.php');
+
+    if (file_exists($config)) {
+        unlink($config);
+    }
+
+    $this->artisan('blender:install')
+        ->expectsConfirmation('Would you like to star our repo on GitHub?', 'no')
+        ->expectsOutputToContain('4.2.3')
+        ->assertSuccessful();
+
+    expect($config)->toBeFile();
+
+    unlink($config);
+});

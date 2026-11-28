@@ -2,7 +2,7 @@
     "name": "maize-tech/laravel-blender",
     "description": "Run Blender headless from your Laravel application: renders, conversions and Python scripts with a fluent API.",
     "keywords": [
-        "maize",
+        "maize-tech",
         "laravel",
         "blender",
         "3d",
@@ -16,7 +16,7 @@
     "authors": [
         {
             "name": "Enrico De Lazzari",
-            "email": "enricodlz@gmail.com",
+            "email": "enrico.delazzari@maize.io",
             "role": "Developer"
         }
     ],

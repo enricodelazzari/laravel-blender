@@ -55,13 +55,14 @@ You can install the package via composer:
 composer require maize-tech/laravel-blender
 ```
 
-Check that everything works:
+Publish the config file and check that Blender can be executed:
 
 ```bash
-php artisan blender:info
+php artisan blender:install
 ```
 
-You can publish the config file with:
+You can check the installation again at any time with `php artisan blender:info`,
+or publish the config file alone with:
 
 ```bash
 php artisan vendor:publish --tag="laravel-blender-config"
@@ -522,11 +523,11 @@ Please see [CHANGELOG](CHANGELOG.md) for more information on what has changed re
 
 ## Contributing
 
-Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+Please see [CONTRIBUTING](https://github.com/maize-tech/.github/blob/main/CONTRIBUTING.md) for details.
 
 ## Security Vulnerabilities
 
-Please review [our security policy](../../security/policy) on how to report security vulnerabilities.
+Please review [our security policy](https://github.com/maize-tech/.github/security/policy) on how to report security vulnerabilities.
 
 ## Credits
 
