@@ -109,6 +109,30 @@ class DiskBlender
     }
 
     /**
+     * Convert several files of the source disk in a single Blender process and store the results
+     * on the target disk (along with every file written by the exporters).
+     *
+     * @param  array<string, string>  $files  Input and output paths on the disks (`[input => output]`).
+     * @param  array<string, mixed>  $exportOptions
+     * @param  array<string, mixed>  $importOptions
+     * @return array<string, string> The output paths on the target disk, keyed by input path.
+     */
+    public function convertMany(array $files, array $exportOptions = [], array $importOptions = []): array
+    {
+        return $this->process(array_keys($files), function (Workspace $workspace) use ($files, $exportOptions, $importOptions): array {
+            $local = [];
+
+            foreach ($files as $input => $output) {
+                $local[$workspace->input($input)] = $workspace->output($output);
+            }
+
+            $this->blender->convertMany($local, $exportOptions, $importOptions);
+
+            return array_map(Workspace::normalize(...), $files);
+        });
+    }
+
+    /**
      * Describe the scenes, objects and materials of a file of the source disk.
      *
      * @return array<string, mixed>

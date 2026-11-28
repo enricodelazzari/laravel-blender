@@ -71,6 +71,36 @@ it('converts a file of a disk to another disk', function () {
     $this->models->assertMissing('exports/chair.glb');
 });
 
+it('converts several files of a disk to another disk in a single process', function () {
+    $this->models->put('chairs/chair.fbx', 'fbx');
+    $this->models->put('table.obj', 'obj');
+
+    Process::fake(function (PendingProcess $process) {
+        $batch = json_decode(argument($process, '--batch'), true);
+
+        expect($batch)->toHaveCount(2)
+            ->and($batch[0]['input'])->toStartWith($this->temporary)->toEndWith(localPath('/input/chairs/chair.fbx'))
+            ->and(file_get_contents($batch[1]['input']))->toBe('obj')
+            ->and($batch[1]['output'])->toStartWith($this->temporary)->toEndWith(localPath('/output/exports/table.glb'));
+
+        foreach ($batch as $conversion) {
+            file_put_contents($conversion['output'], 'glb');
+        }
+
+        return Process::result('@@LARAVEL_BLENDER_JSON@@'.json_encode(['conversions' => $batch]));
+    });
+
+    $paths = Blender::fromDisk('models')->toDisk('exports')->convertMany([
+        'chairs/chair.fbx' => 'exports/chair.glb',
+        'table.obj' => '/exports/table.glb',
+    ]);
+
+    expect($paths)->toBe(['chairs/chair.fbx' => 'exports/chair.glb', 'table.obj' => 'exports/table.glb']);
+
+    Process::assertRanTimes(fn () => true, 1);
+    $this->exports->assertExists(['exports/chair.glb', 'exports/table.glb']);
+});
+
 it('uploads every file written by a gltf export', function () {
     $this->models->put('chair.blend', 'blend');
 

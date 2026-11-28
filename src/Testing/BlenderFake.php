@@ -210,8 +210,8 @@ class BlenderFake extends Blender
     {
         PHPUnit::assertNotEmpty(
             $this->recorded(fn (RecordedInvocation $invocation): bool => $invocation->isConversion()
-                && $invocation->input() === $input
-                && $invocation->argument('--output') === $output),
+                && (($invocation->input() === $input && $invocation->argument('--output') === $output)
+                    || ($invocation->conversions()[$input] ?? null) === $output)),
             "The expected conversion of [{$input}] to [{$output}] was not run.",
         );
     }
@@ -314,6 +314,17 @@ class BlenderFake extends Blender
 
     protected function defaultResult(RecordedInvocation $invocation): BlenderResult
     {
+        if ($invocation->isConversion() && ($conversions = $invocation->conversions()) !== []) {
+            return static::result(
+                json: ['conversions' => array_map(
+                    fn (string $input, string $output): array => ['input' => $input, 'output' => $output],
+                    array_keys($conversions),
+                    $conversions,
+                )],
+                savedFiles: array_values($conversions),
+            );
+        }
+
         if ($invocation->isConversion()) {
             return static::result(json: ['output' => $invocation->argument('--output')]);
         }

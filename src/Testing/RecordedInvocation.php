@@ -169,6 +169,28 @@ final readonly class RecordedInvocation
     }
 
     /**
+     * The conversions of `conversions()` and `convertMany()` (`[input => output]`), if any.
+     *
+     * @return array<string, string>
+     */
+    public function conversions(): array
+    {
+        $batch = json_decode($this->argument('--batch') ?? '[]', true);
+        $conversions = [];
+
+        foreach (is_array($batch) ? $batch : [] as $conversion) {
+            $input = is_array($conversion) ? ($conversion['input'] ?? null) : null;
+            $output = is_array($conversion) ? ($conversion['output'] ?? null) : null;
+
+            if (is_string($input) && is_string($output)) {
+                $conversions[$input] = $output;
+            }
+        }
+
+        return $conversions;
+    }
+
+    /**
      * The file read by a conversion or inspection: the opened file for
      * .blend files, the `--input` argument otherwise.
      */
