@@ -90,9 +90,17 @@ final readonly class RecordedInvocation
         return in_array('--render-anim', $this->beforeSeparator(), true);
     }
 
+    /**
+     * Whether the invocation renders a video (`renderVideo()`).
+     */
+    public function rendersVideo(): bool
+    {
+        return $this->videoPath() !== null;
+    }
+
     public function renders(): bool
     {
-        return $this->rendersAnimation() || $this->optionValues('--render-frame') !== [];
+        return $this->rendersAnimation() || $this->rendersVideo() || $this->optionValues('--render-frame') !== [];
     }
 
     /**
@@ -176,6 +184,14 @@ final readonly class RecordedInvocation
     public function viewPaths(): array
     {
         return $this->pending instanceof FakePendingBlender ? $this->pending->viewPaths() : [];
+    }
+
+    /**
+     * The exact output path of `renderVideo()`, if any.
+     */
+    public function videoPath(): ?string
+    {
+        return $this->pending instanceof FakePendingBlender ? $this->pending->videoPath() : null;
     }
 
     /**

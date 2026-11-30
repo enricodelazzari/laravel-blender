@@ -392,3 +392,80 @@ def _render_image(path, target):
         "width": int(target.render.resolution_x * percentage),
         "height": int(target.render.resolution_y * percentage),
     }
+
+
+# Container and default codec of the video formats, by extension.
+VIDEO_FORMATS = {
+    ".mp4": ("MPEG4", "H264"),
+    ".mkv": ("MKV", "H264"),
+    ".mov": ("QUICKTIME", "H264"),
+    ".webm": ("WEBM", "WEBM"),
+    ".ogv": ("OGG", "THEORA"),
+    ".avi": ("AVI", "MPEG4"),
+}
+
+
+def render_video(path, scene_name=None, codec=None, fps=None, quality=None, start=None, end=None, step=None):
+    """
+    Render the animation of a scene into a single video file, saved to exactly `path`.
+    The container is guessed from the extension (mp4, mkv, mov, webm, ogv, avi), the codec
+    defaults to the usual one of the container. Missing or None values keep the scene settings.
+    """
+    path = os.path.abspath(path)
+    ext = extension(path)
+    if ext not in VIDEO_FORMATS:
+        raise RuntimeError("Unsupported video format: %s" % (ext or "(none)"))
+    container, default_codec = VIDEO_FORMATS[ext]
+
+    target = scene(scene_name)
+    render = target.render
+    image_settings = render.image_settings
+    # Blender 5 groups the output formats by media type: video formats are listed only for VIDEO.
+    if hasattr(image_settings, "media_type"):
+        image_settings.media_type = "VIDEO"
+    image_settings.file_format = "FFMPEG"
+    render.ffmpeg.format = container
+    render.ffmpeg.codec = codec or default_codec
+    if quality is not None:
+        render.ffmpeg.constant_rate_factor = quality
+    if fps is not None:
+        render.fps = int(fps)
+        render.fps_base = 1.0
+    if start is not None:
+        target.frame_start = int(start)
+    if end is not None:
+        target.frame_end = int(end)
+    if step is not None:
+        target.frame_step = int(step)
+    if target.frame_end < target.frame_start:
+        raise RuntimeError("The last frame (%d) comes before the first one (%d)." % (target.frame_end, target.frame_start))
+    if render.film_transparent:
+        use_alpha(target)
+
+    # The extension is already in the path: Blender keeps it as it is, without adding the frame range.
+    render.filepath = path
+    render.use_file_extension = True
+
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    result = bpy.ops.render.render(animation=True, scene=target.name)
+    if "FINISHED" not in result:
+        raise RuntimeError("Unable to render the scene %s (%s)" % (target.name, ", ".join(result)))
+    if not os.path.isfile(path):
+        raise RuntimeError("Blender did not write the video %s: is FFmpeg available in this build?" % path)
+
+    percentage = render.resolution_percentage / 100
+    print("Saved: '%s'" % path)
+    output({
+        "output": path,
+        "scene": target.name,
+        "frame_start": target.frame_start,
+        "frame_end": target.frame_end,
+        "frame_step": target.frame_step,
+        "frames": len(range(target.frame_start, target.frame_end + 1, target.frame_step)),
+        "fps": render.fps / render.fps_base,
+        "container": render.ffmpeg.format,
+        "codec": render.ffmpeg.codec,
+        "width": int(render.resolution_x * percentage),
+        "height": int(render.resolution_y * percentage),
+    })
+    return path

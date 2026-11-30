@@ -206,6 +206,19 @@ class BlenderFake extends Blender
         );
     }
 
+    /**
+     * Assert that a video was rendered, optionally of the given file and to the given path.
+     */
+    public function assertRenderedVideo(?string $file = null, ?string $output = null): void
+    {
+        PHPUnit::assertNotEmpty(
+            $this->recorded(fn (RecordedInvocation $invocation): bool => $invocation->rendersVideo()
+                && ($file === null || $invocation->file() === $file)
+                && ($output === null || $invocation->videoPath() === $output)),
+            'An expected Blender video render was not run.',
+        );
+    }
+
     public function assertConverted(string $input, string $output): void
     {
         PHPUnit::assertNotEmpty(
@@ -331,6 +344,10 @@ class BlenderFake extends Blender
                 json: ['outputs' => array_map(fn (string $path): array => ['output' => $path], $views)],
                 savedFiles: $views,
             );
+        }
+
+        if (($video = $invocation->videoPath()) !== null) {
+            return static::result(json: ['output' => $video], savedFiles: [$video]);
         }
 
         return static::result('Blender quit');

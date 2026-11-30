@@ -225,6 +225,53 @@ it('never reports a decreasing overall progress', function () {
         ->and(end($percents))->toBe(83.33);
 });
 
+it('parses the progress of a video render', function () {
+    $frame = fn (int $frame) => <<<OUT
+        Fra:{$frame} Mem:10.63M (Peak 10.63M) | Time:00:00.00 | Mem:1.09M, Peak:1.09M | Scene, ViewLayer | Sample 0/2
+        Fra:{$frame} Mem:10.69M (Peak 10.69M) | Time:00:00.02 | Mem:1.12M, Peak:1.12M | Scene, ViewLayer | Sample 2/2
+        Fra:{$frame} Mem:10.69M (Peak 10.69M) | Time:00:00.02 | Mem:1.12M, Peak:1.12M | Scene, ViewLayer | Finished
+        Append frame {$frame}
+        Time: 00:00.00 (Saving: 00:00.00)
+
+        OUT;
+
+    $reported = parseOutput($frame(1).$frame(2)."Saved: '/tmp/render/clip.mp4'\n", totalFrames: 2);
+
+    expect(percents($reported))->toBe([0.0, 50.0, 50.0, 50.0, 100.0, 100.0, 100.0])
+        ->and(array_map(fn (RenderProgress $progress) => $progress->framesCompleted, $reported))->toBe([0, 0, 1, 1, 1, 2, 2])
+        ->and(array_values(array_filter(array_map(fn (RenderProgress $progress) => $progress->savedFile, $reported))))
+        ->toBe(['/tmp/render/clip.mp4']);
+});
+
+it('parses the progress of a Blender 5 video render without status lines', function () {
+    $output = <<<'OUT'
+        00:00.239  blend            | Read blend: "/tmp/cube.blend"
+        00:00.302  render           | Video append frame 1
+        00:00.306  render           | Video append frame 2
+        00:00.309  render           | Video append frame 3
+        Saved: '/tmp/videos/cube.mp4'
+        OUT;
+
+    $reported = parseOutput($output."\n", totalFrames: 3, type: 'err');
+
+    expect(percents($reported))->toBe([33.33, 66.67, 100.0, 100.0])
+        ->and(array_map(fn (RenderProgress $progress) => [$progress->frame, $progress->framesCompleted], $reported))
+        ->toBe([[1, 1], [2, 2], [3, 3], [3, 3]])
+        ->and(end($reported)->savedFile)->toBe('/tmp/videos/cube.mp4');
+});
+
+it('counts the frames of a range', function (?int $start, ?int $end, ?int $step, ?int $expected) {
+    expect(FrameCount::ofRange($start, $end, $step))->toBe($expected);
+})->with([
+    'range' => [1, 10, null, 10],
+    'range with step' => [1, 10, 3, 4],
+    'single frame' => [5, 5, null, 1],
+    'unknown start' => [null, 10, null, null],
+    'unknown end' => [1, null, null, null],
+    'reversed' => [10, 1, null, null],
+    'invalid step' => [1, 10, 0, null],
+]);
+
 it('counts every render of the same frame saved to another file', function () {
     $view = fn (string $file) => <<<OUT
         Fra:1 Mem:10.63M (Peak 10.63M) | Time:00:00.00 | Mem:1.09M, Peak:1.09M | Scene, ViewLayer | Sample 0/4

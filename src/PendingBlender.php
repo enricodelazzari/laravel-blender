@@ -14,9 +14,12 @@ use InvalidArgumentException;
 use Maize\Blender\Concurrency\ConcurrencyLimit;
 use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
+use Maize\Blender\Enums\VideoCodec;
+use Maize\Blender\Enums\VideoQuality;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\ConcurrencyLimitReached;
 use Maize\Blender\Exceptions\InvalidArgument;
+use Maize\Blender\Exceptions\UnsupportedFormat;
 use Maize\Blender\Progress\FrameCount;
 use Maize\Blender\Progress\RenderProgress;
 use Maize\Blender\Support\ConfigValue;
@@ -94,6 +97,13 @@ class PendingBlender
      * @var array<int, array{path: string, elevation: float, azimuth: float, margin: float, lens: float|null, transparent: bool|null}>|null
      */
     protected ?array $views = null;
+
+    /**
+     * The video rendered by `renderVideo()`: its exact path and settings.
+     *
+     * @var array{path: string, codec: string|null, fps: int|null, quality: string|null, start: int|null, end: int|null, step: int|null}|null
+     */
+    protected ?array $video = null;
 
     /** @var array<int, string> */
     protected array $arguments = [];
@@ -359,7 +369,7 @@ class PendingBlender
         }
 
         $this->render = ['--render-frame', implode(',', array_map('strval', $frames))];
-        $this->still = $this->views = null;
+        $this->still = $this->video = $this->views = null;
 
         return $this;
     }
@@ -378,7 +388,7 @@ class PendingBlender
         }
 
         $this->render = [...$render, '--render-anim'];
-        $this->still = $this->views = null;
+        $this->still = $this->video = $this->views = null;
 
         return $this;
     }
@@ -386,13 +396,13 @@ class PendingBlender
     /**
      * Render the current frame and save it to exactly the given path: no frame
      * number is added and the image format is guessed from the extension
-     * (png, jpg, webp, tiff, exr, ...). Replaces `frame()`, `animation()` and `renderViews()`.
+     * (png, jpg, webp, tiff, exr, ...). Replaces `frame()`, `animation()`, `renderVideo()` and `renderViews()`.
      */
     public function renderStill(string $path): static
     {
         $this->still = $path;
         $this->render = [];
-        $this->views = null;
+        $this->video = $this->views = null;
 
         return $this;
     }
@@ -402,7 +412,7 @@ class PendingBlender
      * (the format is guessed from the extension): for every view the camera of the scene is
      * pointed at the visible objects from the given angles (degrees: azimuth 0 is the front view,
      * elevation 90 the top view) and moved to fit them, keeping a margin (fraction of the image).
-     * The lights added by the thumbnails follow it. Replaces `frame()`, `animation()` and `renderStill()`.
+     * The lights added by the thumbnails follow it. Replaces `frame()`, `animation()`, `renderStill()` and `renderVideo()`.
      *
      * @param  array<int, array{path: string, elevation?: float, azimuth?: float, margin?: float, lens?: float|null, transparent?: bool|null}>  $views
      */
@@ -429,7 +439,60 @@ class PendingBlender
             ];
         }, array_values($views));
         $this->render = [];
-        $this->still = null;
+        $this->still = $this->video = null;
+
+        return $this;
+    }
+
+    /**
+     * Render the animation into a single video file, saved to exactly the given path
+     * (no frame range is added). The container is guessed from the extension
+     * (mp4, mkv, mov, webm, ogv, avi) and the codec defaults to the usual one of the
+     * container (H.264, VP9 for webm, Theora for ogv, MPEG-4 for avi).
+     * Null values keep the settings of the scene. Replaces `frame()`, `animation()`, `renderStill()` and `renderViews()`.
+     *
+     * The Blender build must include FFmpeg, as the official builds do.
+     */
+    public function renderVideo(
+        string $path,
+        ?int $start = null,
+        ?int $end = null,
+        ?int $step = null,
+        ?int $fps = null,
+        VideoCodec|string|null $codec = null,
+        VideoQuality|string|null $quality = null,
+    ): static {
+        InvalidArgument::assertNoNullBytes($path, 'video path');
+
+        $extension = pathinfo($path, PATHINFO_EXTENSION) |> strtolower(...);
+
+        if (! in_array($extension, Blender::VIDEO_FORMATS, true)) {
+            throw UnsupportedFormat::forExtension($extension, Blender::VIDEO_FORMATS);
+        }
+
+        if ($start !== null && $end !== null && $end < $start) {
+            throw new InvalidArgumentException('The last frame of the video cannot come before the first one.');
+        }
+
+        if ($step !== null && $step < 1) {
+            throw new InvalidArgumentException('The frame step must be at least 1.');
+        }
+
+        if ($fps !== null && $fps < 1) {
+            throw new InvalidArgumentException('The frame rate must be at least 1 frame per second.');
+        }
+
+        $this->video = [
+            'path' => $path,
+            'codec' => $codec instanceof VideoCodec ? $codec->value : ($codec === null ? null : strtoupper($codec)),
+            'fps' => $fps,
+            'quality' => $quality instanceof VideoQuality ? $quality->value : ($quality === null ? null : strtoupper($quality)),
+            'start' => $start,
+            'end' => $end,
+            'step' => $step,
+        ];
+        $this->render = [];
+        $this->still = $this->views = null;
 
         return $this;
     }
@@ -785,7 +848,7 @@ class PendingBlender
 
     /**
      * The Python steps: the user scripts, then the generated steps applying
-     * the render settings and rendering the still image or the views, if any.
+     * the render settings and rendering the still image, the video or the views, if any.
      *
      * @return array<int, array{0: string, 1: string}>
      */
@@ -810,6 +873,13 @@ class PendingBlender
         if ($this->views !== null) {
             $steps[] = ['--python-expr', $this->helperCall('render_views', [
                 'views' => $this->views,
+                'scene_name' => $this->scene,
+            ])];
+        }
+
+        if ($this->video !== null) {
+            $steps[] = ['--python-expr', $this->helperCall('render_video', [
+                ...$this->video,
                 'scene_name' => $this->scene,
             ])];
         }
@@ -926,7 +996,11 @@ class PendingBlender
             $output,
             $this->progressCallbacks,
             $this->frameSavedCallbacks,
-            $this->views === null ? FrameCount::of($this->render, $this->still !== null) : count($this->views),
+            match (true) {
+                $this->views !== null => count($this->views),
+                $this->video !== null => FrameCount::ofRange($this->video['start'], $this->video['end'], $this->video['step']),
+                default => FrameCount::of($this->render, $this->still !== null),
+            },
         );
     }
 

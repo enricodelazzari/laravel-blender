@@ -31,9 +31,19 @@ final class FrameCount
             return null;
         }
 
-        $start = self::option($render, '--frame-start');
-        $end = self::option($render, '--frame-end');
-        $step = self::option($render, '--frame-jump') ?? 1;
+        return self::ofRange(
+            self::option($render, '--frame-start'),
+            self::option($render, '--frame-end'),
+            self::option($render, '--frame-jump'),
+        );
+    }
+
+    /**
+     * Frames from start to end (both included), every `step` frames: null when the range is not known.
+     */
+    public static function ofRange(?int $start, ?int $end, ?int $step = null): ?int
+    {
+        $step ??= 1;
 
         if ($start === null || $end === null || $step < 1 || $end < $start) {
             return null;

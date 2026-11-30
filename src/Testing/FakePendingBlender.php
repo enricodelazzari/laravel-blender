@@ -76,4 +76,12 @@ final class FakePendingBlender extends PendingBlender
     {
         return array_column($this->views ?? [], 'path');
     }
+
+    /**
+     * The exact path of the video this invocation renders, if any.
+     */
+    public function videoPath(): ?string
+    {
+        return $this->video['path'] ?? null;
+    }
 }

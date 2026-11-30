@@ -12,7 +12,8 @@ namespace Maize\Blender\Progress;
  * understands the render status lines of Blender 4 (`Fra:12 Mem:... | Sample 64/128`)
  * and Blender 5 (`00:00.273  render | Fra: 12 | Mem: 1M | Sample 64/128`, note the space after `Fra:`)
  * and the unified logger of Blender 5, which prefixes the same messages with a
- * timestamp and a category and may write them to stderr. Unknown lines are ignored:
+ * timestamp and a category and may write them to stderr, as well as the frames added
+ * to a video (`Append frame 12`, `render | Video append frame 12`). Unknown lines are ignored:
  * the parser never throws.
  */
 final class ProgressParser
@@ -111,6 +112,10 @@ final class ProgressParser
         if (preg_match('/(?:^|[\s|:])Saved: [\'"](.+?)[\'"]/', $line, $matches) === 1) {
             $saved = $matches[1];
             $this->frameSaved($saved);
+        } elseif (preg_match('/(?:^|[\s|:])(?:Video append|Append) frame (-?\d+)(?=\s|$)/', $line, $matches) === 1) {
+            // A frame added to a video (renderVideo()): it is done, but no file is saved.
+            // Blender 5 may print no status line for it, so it also tells which frame is current.
+            $this->frameAppended((int) $matches[1]);
         } elseif (preg_match('/(?:^|[\s|:])Fra:\s*(-?\d+)(?=\s|\||$)/', $line, $matches) === 1) {
             $this->frameStatus((int) $matches[1], $line);
         } else {
@@ -168,18 +173,7 @@ final class ProgressParser
 
     private function frameStatus(int $frame, string $line): void
     {
-        if ($frame !== $this->frame) {
-            // A new frame: the previous one is done, even if Blender did not report it as saved.
-            if ($this->frame !== null && ! $this->closed) {
-                $this->framesCompleted++;
-            }
-
-            $this->frame = $frame;
-            $this->savedFile = null;
-            $this->renderedSinceSaved = false;
-            $this->samplesDone = $this->samplesTotal = $this->tilesDone = $this->tilesTotal = null;
-            $this->finished = $this->closed = false;
-        }
+        $this->currentFrame($frame);
 
         // Cycles: "Sample 64/128" (Blender 3+), EEVEE: "Rendering 3 / 64 samples".
         if (preg_match('/\bSample\s+(\d+)\s*\/\s*(\d+)/', $line, $matches) === 1
@@ -201,11 +195,38 @@ final class ProgressParser
     }
 
     /**
+     * Make the given frame the current one: when it is a new frame, the previous one
+     * is done, even if Blender did not report it as saved.
+     */
+    private function currentFrame(int $frame): void
+    {
+        if ($frame === $this->frame) {
+            return;
+        }
+
+        if ($this->frame !== null && ! $this->closed) {
+            $this->framesCompleted++;
+        }
+
+        $this->frame = $frame;
+        $this->savedFile = null;
+        $this->renderedSinceSaved = false;
+        $this->samplesDone = $this->samplesTotal = $this->tilesDone = $this->tilesTotal = null;
+        $this->finished = $this->closed = false;
+    }
+
+    private function frameAppended(int $frame): void
+    {
+        $this->currentFrame($frame);
+        $this->frameSaved(null);
+    }
+
+    /**
      * The current frame was saved. Another file saved for the same frame, after new render
      * status lines, counts as one more render of it (e.g. the points of view of `renderViews()`,
      * all rendered on the same frame); other files saved along with the frame do not.
      */
-    private function frameSaved(string $file): void
+    private function frameSaved(?string $file): void
     {
         $this->finished = true;
 
