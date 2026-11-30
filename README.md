@@ -207,6 +207,38 @@ Blender::render($blendFile)
     ->run();
 ```
 
+### Lights, world and materials
+
+Change the lighting and the materials of the scene before rendering, without writing Python:
+
+```php
+use Maize\Blender\Enums\LightType;
+
+Blender::render($blendFile)
+    ->withoutLights()                                       // hide the lights of the scene
+    ->addLight(LightType::Sun, location: [4, -4, 6], energy: 3)
+    ->addLight(LightType::Area, location: [-3, -2, 4], target: [0, 0, 1], energy: 500, size: 2, color: [1, 0.9, 0.8])
+    ->light('Key', energy: 800, color: [1, 1, 1])           // change an existing light
+    ->background([0.05, 0.05, 0.05])                        // uniform world color (RGB, linear, 0-1)
+    ->environment('/hdri/studio.hdr', strength: 1.5, rotation: 90)  // or an environment image
+    ->materialColor('Wood', [0.8, 0.4, 0.1])                // base color (RGB or RGBA)
+    ->assignMaterial('Chair', 'Wood')                       // every material slot of the object
+    ->renderStill(storage_path('renders/chair.png'))
+    ->run()
+    ->throw();
+```
+
+The overrides are applied in the order they are called, to the scene being rendered, by a Python step generated
+by the package. It runs after your own Python scripts, so it can use the objects and materials they create, and
+before the render settings. Values are passed as base64 encoded JSON, never as Python code, and validated first:
+colors are lists of non-negative numbers, locations and targets are lists of 3 numbers. When a light, an object or
+a material does not exist, Blender fails with an error such as `Material not found: Wood`.
+
+Energy is in watts, or W/m² for sun lights (added lights default to 1000 W, 3 W/m² for the sun). The `size` of an
+added light is the angle in degrees of sun lights, the size of area lights and the radius of the others, in meters.
+Added lights point to the `target` (the origin by default). `background()` and `environment()` replace the color of
+the world background, creating a world when the scene has none.
+
 ### Videos
 
 `renderVideo()` renders the animation into a single video file, saved to exactly the given path (Blender does

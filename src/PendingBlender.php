@@ -13,6 +13,7 @@ use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 use Maize\Blender\Concurrency\ConcurrencyLimit;
 use Maize\Blender\Enums\Engine;
+use Maize\Blender\Enums\LightType;
 use Maize\Blender\Enums\OutputFormat;
 use Maize\Blender\Enums\VideoCodec;
 use Maize\Blender\Enums\VideoQuality;
@@ -85,6 +86,13 @@ class PendingBlender
      * @var array<string, mixed>
      */
     protected array $renderSettings = [];
+
+    /**
+     * Changes to the lights, the world and the materials, applied in order by a generated Python step.
+     *
+     * @var array<int, array<string, mixed>>
+     */
+    protected array $sceneOverrides = [];
 
     /**
      * Exact path of the image rendered by `renderStill()`.
@@ -550,6 +558,210 @@ class PendingBlender
     }
 
     /**
+     * Light the scene with a uniform background color (RGB, linear, from 0 to 1),
+     * replacing the background of the world (a world is created when the scene has none).
+     *
+     * @param  array<int, int|float>  $color
+     */
+    public function background(array $color, float $strength = 1.0): static
+    {
+        return $this->sceneOverride('background', [
+            'color' => self::color($color, 'background color'),
+            'strength' => self::notNegative($strength, 'background strength'),
+        ]);
+    }
+
+    /**
+     * Light the scene with an environment image (e.g. an HDRI in equirectangular projection),
+     * rotated around the vertical axis by the given degrees.
+     */
+    public function environment(string $path, float $strength = 1.0, float $rotation = 0.0): static
+    {
+        InvalidArgument::assertNoNullBytes($path, 'environment image path');
+
+        return $this->sceneOverride('environment', [
+            'path' => $path,
+            'strength' => self::notNegative($strength, 'environment strength'),
+            'rotation' => $rotation,
+        ]);
+    }
+
+    /**
+     * Change the energy (watts, W/m² for sun lights) and/or the color (RGB) of an existing light.
+     *
+     * @param  array<int, int|float>|null  $color
+     */
+    public function light(string $name, ?float $energy = null, ?array $color = null): static
+    {
+        return $this->sceneOverride('light', [
+            'name' => self::name($name, 'light'),
+            'energy' => $energy === null ? null : self::notNegative($energy, 'light energy'),
+            'color' => $color === null ? null : self::color($color, 'light color'),
+        ]);
+    }
+
+    /**
+     * Add a light at the given location (4, -4, 6 by default), pointing to the target (the origin by default).
+     * Energy is in watts (W/m² for sun lights), size is the angle in degrees of sun lights
+     * and the radius (or the size, for area lights) in meters of the others.
+     *
+     * @param  array<int, int|float>|null  $location
+     * @param  array<int, int|float>|null  $target
+     * @param  array<int, int|float>|null  $color
+     */
+    public function addLight(
+        LightType|string $type = LightType::Point,
+        ?array $location = null,
+        ?array $target = null,
+        ?float $energy = null,
+        ?array $color = null,
+        ?float $size = null,
+        ?string $name = null,
+    ): static {
+        $type = $type instanceof LightType ? $type : (LightType::tryFrom(strtoupper($type))
+            ?? throw new InvalidArgumentException(sprintf('Unknown light type [%s]: use SUN, POINT, SPOT or AREA.', $type)));
+
+        return $this->sceneOverride('add_light', [
+            'type' => $type->value,
+            'location' => $location === null ? null : self::vector($location, 'light location'),
+            'target' => $target === null ? null : self::vector($target, 'light target'),
+            'energy' => $energy === null ? null : self::notNegative($energy, 'light energy'),
+            'color' => $color === null ? null : self::color($color, 'light color'),
+            'size' => $size === null ? null : self::notNegative($size, 'light size'),
+            'name' => $name === null ? null : self::name($name, 'light'),
+        ]);
+    }
+
+    /**
+     * Hide the lights of the scene from the render (lights added afterwards with `addLight()` are kept).
+     */
+    public function withoutLights(): static
+    {
+        return $this->sceneOverride('hide_lights', []);
+    }
+
+    /**
+     * Set the base color (RGB or RGBA, linear, from 0 to 1) of a material.
+     *
+     * @param  array<int, int|float>  $color
+     */
+    public function materialColor(string $material, array $color): static
+    {
+        return $this->sceneOverride('material', [
+            'name' => self::name($material, 'material'),
+            'color' => self::color($color, 'material color', alpha: true),
+        ]);
+    }
+
+    /**
+     * Use the given material for every material slot of an object.
+     */
+    public function assignMaterial(string $object, string $material): static
+    {
+        return $this->sceneOverride('assign', [
+            'object' => self::name($object, 'object'),
+            'material' => self::name($material, 'material'),
+        ]);
+    }
+
+    /**
+     * The changes to the lights, the world and the materials, in the order they are applied.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function sceneOverrides(): array
+    {
+        return $this->sceneOverrides;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     */
+    protected function sceneOverride(string $action, array $values): static
+    {
+        $this->sceneOverrides[] = ['action' => $action, ...$values];
+
+        return $this;
+    }
+
+    /**
+     * @param  array<int, int|float>  $color
+     * @return array<int, float>
+     */
+    private static function color(array $color, string $what, bool $alpha = false): array
+    {
+        $components = self::numbers($color);
+
+        if ($components === null || (count($components) !== 3 && ! ($alpha && count($components) === 4)) || min($components) < 0) {
+            throw new InvalidArgumentException(sprintf(
+                'The %s must be a list of %s non-negative numbers.',
+                $what,
+                $alpha ? '3 (RGB) or 4 (RGBA)' : '3 (RGB)',
+            ));
+        }
+
+        return $components;
+    }
+
+    /**
+     * @param  array<int, int|float>  $vector
+     * @return array<int, float>
+     */
+    private static function vector(array $vector, string $what): array
+    {
+        $components = self::numbers($vector);
+
+        if ($components === null || count($components) !== 3) {
+            throw new InvalidArgumentException(sprintf('The %s must be a list of 3 numbers (x, y, z).', $what));
+        }
+
+        return $components;
+    }
+
+    /**
+     * The values as floats, or null when they are not a list of finite numbers.
+     *
+     * @param  array<mixed>  $values
+     * @return array<int, float>|null
+     */
+    private static function numbers(array $values): ?array
+    {
+        if (! array_is_list($values)) {
+            return null;
+        }
+
+        $numbers = [];
+
+        foreach ($values as $value) {
+            if ((! is_int($value) && ! is_float($value)) || ! is_finite((float) $value)) {
+                return null;
+            }
+
+            $numbers[] = (float) $value;
+        }
+
+        return $numbers;
+    }
+
+    private static function notNegative(float $value, string $what): float
+    {
+        if ($value < 0 || ! is_finite($value)) {
+            throw new InvalidArgumentException(sprintf('The %s must be a non-negative number.', $what));
+        }
+
+        return $value;
+    }
+
+    private static function name(string $name, string $what): string
+    {
+        if ($name === '') {
+            throw new InvalidArgumentException(sprintf('The %s name cannot be empty.', $what));
+        }
+
+        return $name;
+    }
+
+    /**
      * Arguments passed to Python scripts after `--` (available in `sys.argv`).
      *
      * By default `['--name' => 'value']` is emitted as two arguments (`--name value`).
@@ -803,14 +1015,21 @@ class PendingBlender
     }
 
     /**
-     * The Python steps: the user scripts, then the generated steps applying
-     * the render settings and rendering the still image or the video, if any.
+     * The Python steps: the user scripts, then the generated steps applying the scene
+     * overrides and the render settings, and rendering the still image or the video, if any.
      *
      * @return array<int, array{0: string, 1: string}>
      */
     protected function pythonSteps(): array
     {
         $steps = $this->python;
+
+        if ($this->sceneOverrides !== []) {
+            $steps[] = ['--python-expr', $this->helperCall('apply_scene_overrides', [
+                'overrides' => $this->sceneOverrides,
+                'scene_name' => $this->scene,
+            ])];
+        }
 
         if ($this->renderSettings !== []) {
             $steps[] = ['--python-expr', $this->helperCall('apply_render_settings', [

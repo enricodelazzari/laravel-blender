@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Maize\Blender\Enums\Engine;
+use Maize\Blender\Enums\LightType;
 use Maize\Blender\Enums\OutputFormat;
 use Maize\Blender\Enums\VideoCodec;
 use Maize\Blender\Enums\VideoQuality;
@@ -280,6 +281,72 @@ it('validates the video settings', function () {
         ->and(fn () => $blender->renderVideo('a.mp4', step: 0))->toThrow(InvalidArgumentException::class)
         ->and(fn () => $blender->renderVideo('a.mp4', fps: 0))->toThrow(InvalidArgumentException::class)
         ->and(generatedStep($blender->toArray(), 'render_video'))->toBeNull();
+});
+
+it('applies scene overrides in order', function () {
+    $blender = Blender::render('/files/scene.blend')
+        ->scene('Studio')
+        ->withoutLights()
+        ->addLight(LightType::Sun, location: [0, 0, 10], energy: 5, size: 2.5)
+        ->addLight('area', [1, 2, 3], target: [0, 0, 1], color: [1, 0.9, 0.8], name: 'Box')
+        ->light('Key', energy: 800, color: [1, 1, 1])
+        ->background([0.1, 0.2, 0.3], strength: 2)
+        ->environment('/hdri/studio.hdr', strength: 0.5, rotation: 90)
+        ->materialColor('Wood', [0.8, 0.4, 0.1])
+        ->materialColor('Glass', [1, 1, 1, 0.2])
+        ->assignMaterial('Chair', 'Wood')
+        ->samples(4);
+
+    $command = $blender->toArray();
+    $overrides = generatedStep($command, 'apply_scene_overrides');
+
+    expect($overrides['scene_name'])->toBe('Studio')
+        ->and($overrides['overrides'])->toEqual($blender->sceneOverrides())
+        ->and($overrides['overrides'])->toEqual([
+            ['action' => 'hide_lights'],
+            ['action' => 'add_light', 'type' => 'SUN', 'location' => [0.0, 0.0, 10.0], 'target' => null, 'energy' => 5.0, 'color' => null, 'size' => 2.5, 'name' => null],
+            ['action' => 'add_light', 'type' => 'AREA', 'location' => [1.0, 2.0, 3.0], 'target' => [0.0, 0.0, 1.0], 'energy' => null, 'color' => [1.0, 0.9, 0.8], 'size' => null, 'name' => 'Box'],
+            ['action' => 'light', 'name' => 'Key', 'energy' => 800.0, 'color' => [1.0, 1.0, 1.0]],
+            ['action' => 'background', 'color' => [0.1, 0.2, 0.3], 'strength' => 2.0],
+            ['action' => 'environment', 'path' => '/hdri/studio.hdr', 'strength' => 0.5, 'rotation' => 90.0],
+            ['action' => 'material', 'name' => 'Wood', 'color' => [0.8, 0.4, 0.1]],
+            ['action' => 'material', 'name' => 'Glass', 'color' => [1.0, 1.0, 1.0, 0.2]],
+            ['action' => 'assign', 'object' => 'Chair', 'material' => 'Wood'],
+        ]);
+
+    // The overrides run after the user scripts and before the render settings.
+    $steps = array_values(array_filter($command, fn (string $argument) => str_contains($argument, 'import laravel_blender')));
+
+    expect($steps)->toHaveCount(2)
+        ->and($steps[0])->toContain('lb.apply_scene_overrides(')
+        ->and($steps[1])->toContain('lb.apply_render_settings(');
+});
+
+it('has no scene overrides by default', function () {
+    expect(generatedStep(Blender::render('a.blend')->toArray(), 'apply_scene_overrides'))->toBeNull()
+        ->and(Blender::render('a.blend')->sceneOverrides())->toBe([])
+        ->and(Blender::open('a.blend')->background([1, 1, 1])->toArray())->toContain('--python-exit-code');
+});
+
+it('validates the scene overrides', function () {
+    $blender = Blender::render('a.blend');
+
+    expect(fn () => $blender->background([1, 1]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->background([1, 1, 1, 1]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->background([1, -1, 1]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->background(['r' => 1, 'g' => 1, 'b' => 1]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->background([1, '1', 1]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->background([1, NAN, 1]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->background([1, 1, 1], strength: -1))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->environment("/a\0.hdr"))->toThrow(InvalidArgument::class)
+        ->and(fn () => $blender->light(''))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->light('Key', energy: -1))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->addLight('laser'))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->addLight(location: [1, 2]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->addLight(size: -1))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->materialColor('Wood', [1, 1, 1, 1, 1]))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->assignMaterial('', 'Wood'))->toThrow(InvalidArgumentException::class)
+        ->and($blender->sceneOverrides())->toBe([]);
 });
 
 it('adds the python exit code for generated steps', function () {

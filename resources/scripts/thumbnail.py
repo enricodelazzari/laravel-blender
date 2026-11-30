@@ -125,17 +125,4 @@ if lights is True or (lights == "auto" and not has_lights):
     add_light("LaravelBlenderFillLight", "SUN", 1.5, math.radians(20), azimuth + math.radians(70), 20)
 
 if scene.world is None or options.get("world_color") is not None:
-    world = scene.world or bpy.data.worlds.new("LaravelBlenderWorld")
-    scene.world = world
-    color = options.get("world_color") or [0.3, 0.3, 0.3]
-    world.use_nodes = True
-    background = next((node for node in world.node_tree.nodes if node.type == "BACKGROUND"), None)
-    if background is None:
-        background = world.node_tree.nodes.new("ShaderNodeBackground")
-        world_output = next((node for node in world.node_tree.nodes if node.type == "OUTPUT_WORLD"), None)
-        if world_output is None:
-            world_output = world.node_tree.nodes.new("ShaderNodeOutputWorld")
-        world.node_tree.links.new(background.outputs["Background"], world_output.inputs["Surface"])
-    background.inputs["Color"].default_value = (color[0], color[1], color[2], 1.0)
-    background.inputs["Strength"].default_value = 1.0
-    world.color = color[:3]
+    laravel_blender.set_world_color(scene, options.get("world_color") or [0.3, 0.3, 0.3])
