@@ -242,7 +242,7 @@ class BlenderFake extends Blender
         PHPUnit::assertNotEmpty(
             $this->recorded(fn (RecordedInvocation $invocation): bool => $invocation->isThumbnail()
                 && $invocation->input() === $input
-                && ($output === null || $invocation->stillPath() === $output)),
+                && ($output === null || $invocation->stillPath() === $output || in_array($output, $invocation->viewPaths(), true))),
             "The expected thumbnail of [{$input}] was not rendered.",
         );
     }
@@ -337,6 +337,13 @@ class BlenderFake extends Blender
 
         if (($still = $invocation->stillPath()) !== null) {
             return static::result(json: ['output' => $still], savedFiles: [$still]);
+        }
+
+        if (($views = $invocation->viewPaths()) !== []) {
+            return static::result(
+                json: ['outputs' => array_map(fn (string $path): array => ['output' => $path], $views)],
+                savedFiles: $views,
+            );
         }
 
         if (($video = $invocation->videoPath()) !== null) {

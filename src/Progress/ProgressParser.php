@@ -48,6 +48,16 @@ final class ProgressParser
 
     private int $framesCompleted = 0;
 
+    /**
+     * The last file reported as saved for the current frame.
+     */
+    private ?string $savedFile = null;
+
+    /**
+     * Whether render status lines were reported since the current frame was last saved.
+     */
+    private bool $renderedSinceSaved = false;
+
     private float $percent = 0.0;
 
     /**
@@ -101,7 +111,7 @@ final class ProgressParser
 
         if (preg_match('/(?:^|[\s|:])Saved: [\'"](.+?)[\'"]/', $line, $matches) === 1) {
             $saved = $matches[1];
-            $this->frameSaved();
+            $this->frameSaved($saved);
         } elseif (preg_match('/(?:^|[\s|:])(?:Video append|Append) frame (-?\d+)(?=\s|$)/', $line, $matches) === 1) {
             // A frame added to a video (renderVideo()): it is done, but no file is saved.
             // Blender 5 may print no status line for it, so it also tells which frame is current.
@@ -180,6 +190,8 @@ final class ProgressParser
         if (preg_match('/\|\s*Finished\s*$/', $line) === 1) {
             $this->finished = true;
         }
+
+        $this->renderedSinceSaved = true;
     }
 
     /**
@@ -197,6 +209,8 @@ final class ProgressParser
         }
 
         $this->frame = $frame;
+        $this->savedFile = null;
+        $this->renderedSinceSaved = false;
         $this->samplesDone = $this->samplesTotal = $this->tilesDone = $this->tilesTotal = null;
         $this->finished = $this->closed = false;
     }
@@ -204,17 +218,25 @@ final class ProgressParser
     private function frameAppended(int $frame): void
     {
         $this->currentFrame($frame);
-        $this->frameSaved();
+        $this->frameSaved(null);
     }
 
-    private function frameSaved(): void
+    /**
+     * The current frame was saved. Another file saved for the same frame, after new render
+     * status lines, counts as one more render of it (e.g. the points of view of `renderViews()`,
+     * all rendered on the same frame); other files saved along with the frame do not.
+     */
+    private function frameSaved(?string $file): void
     {
         $this->finished = true;
 
-        if ($this->frame !== null && ! $this->closed) {
+        if ($this->frame !== null && (! $this->closed || ($file !== $this->savedFile && $this->renderedSinceSaved))) {
             $this->closed = true;
             $this->framesCompleted++;
         }
+
+        $this->savedFile = $file;
+        $this->renderedSinceSaved = false;
     }
 
     /**

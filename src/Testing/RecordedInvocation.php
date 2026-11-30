@@ -177,6 +177,16 @@ final readonly class RecordedInvocation
     }
 
     /**
+     * The exact output paths of `renderViews()` (and `thumbnails()`), if any.
+     *
+     * @return array<int, string>
+     */
+    public function viewPaths(): array
+    {
+        return $this->pending instanceof FakePendingBlender ? $this->pending->viewPaths() : [];
+    }
+
+    /**
      * The exact output path of `renderVideo()`, if any.
      */
     public function videoPath(): ?string

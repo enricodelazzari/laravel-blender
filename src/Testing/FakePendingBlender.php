@@ -68,6 +68,16 @@ final class FakePendingBlender extends PendingBlender
     }
 
     /**
+     * The exact paths of the views this invocation renders (`renderViews()`, `thumbnails()`).
+     *
+     * @return array<int, string>
+     */
+    public function viewPaths(): array
+    {
+        return array_column($this->views ?? [], 'path');
+    }
+
+    /**
      * The exact path of the video this invocation renders, if any.
      */
     public function videoPath(): ?string

@@ -20,6 +20,8 @@ use Maize\Blender\Testing\BlenderFake;
  * @method static string convert(string $input, string $output, array<string, mixed> $exportOptions = [], array<string, mixed> $importOptions = [])
  * @method static \Maize\Blender\PendingBlender thumbnailing(string $input, string $output, int $size = 512, array<string, mixed> $options = [])
  * @method static string thumbnail(string $input, string $output, int $size = 512, array<string, mixed> $options = [])
+ * @method static \Maize\Blender\PendingBlender thumbnailingViews(string $input, array<string, array<string, mixed>> $views, int $size = 512, array<string, mixed> $options = [])
+ * @method static array<int, string> thumbnails(string $input, array<string, array<string, mixed>> $views, int $size = 512, array<string, mixed> $options = [])
  * @method static array<string, mixed> inspect(string $file)
  * @method static \Maize\Blender\Storage\DiskBlender disk(string|\Illuminate\Contracts\Filesystem\Filesystem $disk)
  * @method static \Maize\Blender\Storage\DiskBlender fromDisk(string|\Illuminate\Contracts\Filesystem\Filesystem $disk)

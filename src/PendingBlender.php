@@ -100,6 +100,13 @@ class PendingBlender
     protected ?string $still = null;
 
     /**
+     * The points of view rendered by `renderViews()`, each one to its exact path.
+     *
+     * @var array<int, array{path: string, elevation: float, azimuth: float, margin: float, lens: float|null, transparent: bool|null}>|null
+     */
+    protected ?array $views = null;
+
+    /**
      * The video rendered by `renderVideo()`: its exact path and settings.
      *
      * @var array{path: string, codec: string|null, fps: int|null, quality: string|null, start: int|null, end: int|null, step: int|null}|null
@@ -370,7 +377,7 @@ class PendingBlender
         }
 
         $this->render = ['--render-frame', implode(',', array_map('strval', $frames))];
-        $this->still = $this->video = null;
+        $this->still = $this->video = $this->views = null;
 
         return $this;
     }
@@ -389,7 +396,7 @@ class PendingBlender
         }
 
         $this->render = [...$render, '--render-anim'];
-        $this->still = $this->video = null;
+        $this->still = $this->video = $this->views = null;
 
         return $this;
     }
@@ -397,13 +404,50 @@ class PendingBlender
     /**
      * Render the current frame and save it to exactly the given path: no frame
      * number is added and the image format is guessed from the extension
-     * (png, jpg, webp, tiff, exr, ...). Replaces `frame()`, `animation()` and `renderVideo()`.
+     * (png, jpg, webp, tiff, exr, ...). Replaces `frame()`, `animation()`, `renderVideo()` and `renderViews()`.
      */
     public function renderStill(string $path): static
     {
         $this->still = $path;
         $this->render = [];
-        $this->video = null;
+        $this->video = $this->views = null;
+
+        return $this;
+    }
+
+    /**
+     * Render the current frame from several points of view, each one saved to exactly its path
+     * (the format is guessed from the extension): for every view the camera of the scene is
+     * pointed at the visible objects from the given angles (degrees: azimuth 0 is the front view,
+     * elevation 90 the top view) and moved to fit them, keeping a margin (fraction of the image).
+     * The lights added by the thumbnails follow it. Replaces `frame()`, `animation()`, `renderStill()` and `renderVideo()`.
+     *
+     * @param  array<int, array{path: string, elevation?: float, azimuth?: float, margin?: float, lens?: float|null, transparent?: bool|null}>  $views
+     */
+    public function renderViews(array $views): static
+    {
+        if ($views === []) {
+            throw new InvalidArgumentException('At least one view is required.');
+        }
+
+        $this->views = array_map(function (array $view): array {
+            InvalidArgument::assertNoNullBytes($view['path'], 'view path');
+
+            if (($view['lens'] ?? null) !== null && $view['lens'] <= 0) {
+                throw new InvalidArgumentException('The focal length of a view must be greater than 0.');
+            }
+
+            return [
+                'path' => $view['path'],
+                'elevation' => $view['elevation'] ?? 25.0,
+                'azimuth' => $view['azimuth'] ?? 35.0,
+                'margin' => $view['margin'] ?? 0.08,
+                'lens' => $view['lens'] ?? null,
+                'transparent' => $view['transparent'] ?? null,
+            ];
+        }, array_values($views));
+        $this->render = [];
+        $this->still = $this->video = null;
 
         return $this;
     }
@@ -413,7 +457,7 @@ class PendingBlender
      * (no frame range is added). The container is guessed from the extension
      * (mp4, mkv, mov, webm, ogv, avi) and the codec defaults to the usual one of the
      * container (H.264, VP9 for webm, Theora for ogv, MPEG-4 for avi).
-     * Null values keep the settings of the scene. Replaces `frame()`, `animation()` and `renderStill()`.
+     * Null values keep the settings of the scene. Replaces `frame()`, `animation()`, `renderStill()` and `renderViews()`.
      *
      * The Blender build must include FFmpeg, as the official builds do.
      */
@@ -456,7 +500,7 @@ class PendingBlender
             'step' => $step,
         ];
         $this->render = [];
-        $this->still = null;
+        $this->still = $this->views = null;
 
         return $this;
     }
@@ -1015,8 +1059,8 @@ class PendingBlender
     }
 
     /**
-     * The Python steps: the user scripts, then the generated steps applying the scene
-     * overrides and the render settings, and rendering the still image or the video, if any.
+     * The Python steps: the user scripts, then the generated steps applying the scene overrides
+     * and the render settings, and rendering the still image, the video or the views, if any.
      *
      * @return array<int, array{0: string, 1: string}>
      */
@@ -1041,6 +1085,13 @@ class PendingBlender
         if ($this->still !== null) {
             $steps[] = ['--python-expr', $this->helperCall('render_still', [
                 'path' => $this->still,
+                'scene_name' => $this->scene,
+            ])];
+        }
+
+        if ($this->views !== null) {
+            $steps[] = ['--python-expr', $this->helperCall('render_views', [
+                'views' => $this->views,
                 'scene_name' => $this->scene,
             ])];
         }
@@ -1164,9 +1215,11 @@ class PendingBlender
             $output,
             $this->progressCallbacks,
             $this->frameSavedCallbacks,
-            $this->video === null
-                ? FrameCount::of($this->render, $this->still !== null)
-                : FrameCount::ofRange($this->video['start'], $this->video['end'], $this->video['step']),
+            match (true) {
+                $this->views !== null => count($this->views),
+                $this->video !== null => FrameCount::ofRange($this->video['start'], $this->video['end'], $this->video['step']),
+                default => FrameCount::of($this->render, $this->still !== null),
+            },
         );
     }
 

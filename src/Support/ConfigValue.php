@@ -71,6 +71,29 @@ final class ConfigValue
     /**
      * @param  array<array-key, mixed>  $values
      */
+    public static function nullableFloat(array $values, string $key): ?float
+    {
+        $value = $values[$key] ?? null;
+
+        return match (true) {
+            $value === null, $value === '' => null,
+            is_int($value), is_float($value) && is_finite($value) => (float) $value,
+            is_string($value) && is_numeric($value) && is_finite((float) $value) => (float) $value,
+            default => throw InvalidConfiguration::forKey($key, 'a number or null', $value),
+        };
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $values
+     */
+    public static function float(array $values, string $key, float $default): float
+    {
+        return self::nullableFloat($values, $key) ?? $default;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $values
+     */
     public static function nullableBool(array $values, string $key): ?bool
     {
         $value = $values[$key] ?? null;

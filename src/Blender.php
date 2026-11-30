@@ -65,6 +65,13 @@ class Blender
     ];
 
     /**
+     * Options that can be set for each view of `thumbnails()`.
+     *
+     * @var array<int, string>
+     */
+    public const array THUMBNAIL_VIEW_OPTIONS = ['elevation', 'azimuth', 'margin', 'lens', 'transparent'];
+
+    /**
      * @param  array<string, mixed>  $config
      */
     public function __construct(protected readonly array $config = []) {}
@@ -184,13 +191,91 @@ class Blender
      */
     public function thumbnailing(string $input, string $output, int $size = 512, array $options = []): PendingBlender
     {
-        $inputExtension = $this->supportedExtension($input, self::IMPORT_FORMATS);
         $outputExtension = $this->supportedExtension($output, self::THUMBNAIL_FORMATS);
+        $options = $this->thumbnailOptions($options);
+        $options['transparent'] ??= ! in_array($outputExtension, ['jpg', 'jpeg'], true);
 
-        if ($size < 1) {
-            throw new InvalidArgumentException('The thumbnail size must be at least 1 pixel.');
+        return $this->thumbnailScene($input, $size, $options)->renderStill($output);
+    }
+
+    /**
+     * Build the render of several thumbnails of a 3D file, from different points of view,
+     * in a single Blender process (the file is loaded once).
+     *
+     * @param  array<array-key, mixed>  $views  Output paths and their point of view (`[path => [...]]`): `elevation`, `azimuth`,
+     *                                          `margin`, `lens` and `transparent` (the `$options` by default).
+     * @param  array<string, mixed>  $options  See `THUMBNAIL_OPTIONS`.
+     */
+    public function thumbnailingViews(string $input, array $views, int $size = 512, array $options = []): PendingBlender
+    {
+        if ($views === []) {
+            throw new InvalidArgumentException('At least one thumbnail view is required.');
         }
 
+        $options = $this->thumbnailOptions($options);
+        $rendered = [];
+
+        foreach ($views as $output => $view) {
+            if (! is_string($output) || ! is_array($view)) {
+                throw new InvalidArgumentException('Thumbnail views must be given as [output path => [elevation, azimuth, ...]].');
+            }
+
+            $outputExtension = $this->supportedExtension($output, self::THUMBNAIL_FORMATS);
+            $unknown = array_diff_key($view, array_flip(self::THUMBNAIL_VIEW_OPTIONS));
+
+            if ($unknown !== []) {
+                throw new InvalidArgumentException(sprintf(
+                    'Unknown thumbnail view options [%s]. Supported options: %s.',
+                    implode(', ', array_keys($unknown)),
+                    implode(', ', self::THUMBNAIL_VIEW_OPTIONS),
+                ));
+            }
+
+            $view = [...array_intersect_key($options, array_flip(self::THUMBNAIL_VIEW_OPTIONS)), ...$view];
+
+            $rendered[] = [
+                'path' => $output,
+                'elevation' => ConfigValue::float($view, 'elevation', 25.0),
+                'azimuth' => ConfigValue::float($view, 'azimuth', 35.0),
+                'margin' => ConfigValue::float($view, 'margin', 0.08),
+                'lens' => ConfigValue::float($view, 'lens', 50.0),
+                'transparent' => ConfigValue::nullableBool($view, 'transparent') ?? ! in_array($outputExtension, ['jpg', 'jpeg'], true),
+            ];
+        }
+
+        // The camera and the lights are placed for the first view, then moved for each one.
+        $first = $rendered[0];
+
+        return $this->thumbnailScene($input, $size, [...$options, ...array_intersect_key($first, array_flip(['elevation', 'azimuth', 'margin', 'lens']))])
+            ->renderViews($rendered);
+    }
+
+    /**
+     * Render several thumbnails of a 3D file, from different points of view, and return the paths of the images.
+     *
+     * @param  array<array-key, mixed>  $views  See `thumbnailingViews()`.
+     * @param  array<string, mixed>  $options  See `THUMBNAIL_OPTIONS`.
+     * @return array<int, string>
+     */
+    public function thumbnails(string $input, array $views, int $size = 512, array $options = []): array
+    {
+        $result = $this->thumbnailingViews($input, $views, $size, $options)->run()->throw();
+        $reported = $result->json('outputs', []);
+        $paths = is_array($reported)
+            ? array_values(array_filter(array_map(fn (mixed $view): mixed => is_array($view) ? ($view['output'] ?? null) : null, $reported), is_string(...)))
+            : [];
+
+        return count($paths) === count($views) ? $paths : array_values(array_filter(array_keys($views), is_string(...)));
+    }
+
+    /**
+     * The thumbnail options merged with their defaults.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>
+     */
+    protected function thumbnailOptions(array $options): array
+    {
         $unknown = array_diff_key($options, self::THUMBNAIL_OPTIONS);
 
         if ($unknown !== []) {
@@ -201,8 +286,21 @@ class Blender
             ));
         }
 
-        $options = [...self::THUMBNAIL_OPTIONS, ...$options];
-        $options['transparent'] ??= ! in_array($outputExtension, ['jpg', 'jpeg'], true);
+        return [...self::THUMBNAIL_OPTIONS, ...$options];
+    }
+
+    /**
+     * The invocation preparing the scene of a thumbnail (camera, lights, render settings), without the render action.
+     *
+     * @param  array<string, mixed>  $options  The thumbnail options, merged with their defaults.
+     */
+    protected function thumbnailScene(string $input, int $size, array $options): PendingBlender
+    {
+        $inputExtension = $this->supportedExtension($input, self::IMPORT_FORMATS);
+
+        if ($size < 1) {
+            throw new InvalidArgumentException('The thumbnail size must be at least 1 pixel.');
+        }
 
         $arguments = [
             '--size' => $size,
@@ -222,8 +320,11 @@ class Blender
 
         $pending
             ->resolution($size, $size)
-            ->samples(ConfigValue::int($options, 'samples', 16))
-            ->transparent(ConfigValue::bool($options, 'transparent', true));
+            ->samples(ConfigValue::int($options, 'samples', 16));
+
+        if (($transparent = ConfigValue::nullableBool($options, 'transparent')) !== null) {
+            $pending->transparent($transparent);
+        }
 
         if (($denoise = ConfigValue::nullableBool($options, 'denoise')) !== null) {
             $pending->denoise($denoise);
@@ -233,7 +334,7 @@ class Blender
             $pending->quality($quality);
         }
 
-        return $pending->renderStill($output);
+        return $pending;
     }
 
     /**
