@@ -215,6 +215,22 @@ function transparentPixel(string $path, int $x, int $y): ?bool
 }
 
 /**
+ * The RGB color of a pixel of a PNG image, or null when GD is not available.
+ *
+ * @return array{0: int, 1: int, 2: int}|null
+ */
+function pixelColor(string $path, int $x, int $y): ?array
+{
+    if (! function_exists('imagecreatefrompng')) {
+        return null;
+    }
+
+    $color = imagecolorat(imagecreatefrompng($path), $x, $y);
+
+    return [($color >> 16) & 0xFF, ($color >> 8) & 0xFF, $color & 0xFF];
+}
+
+/**
  * The PNG color type: 2 for RGB, 6 for RGBA.
  */
 function pngColorType(string $path): int
@@ -296,6 +312,45 @@ it('renders a video to an exact path', function (string $extension, string $code
 })->with([
     'mp4' => ['mp4', 'H264', 'ftyp', 4],
     'webm' => ['webm', 'WEBM', "\x1A\x45\xDF\xA3", 0],
+]);
+
+it('renders with scene overrides', function () {
+    $output = $this->directory.'/overrides/cube.png';
+
+    Blender::render($this->directory.'/cube.blend')
+        ->engine('CYCLES')
+        ->pythonExpression('import bpy; bpy.data.materials.new("Paint")')
+        ->withoutLights()
+        ->addLight('SUN', location: [3, -3, 5], energy: 5)
+        ->background([0, 0, 1])
+        ->materialColor('Paint', [1, 0, 0])
+        ->assignMaterial('Cube', 'Paint')
+        ->resolution(32, 32)
+        ->samples(4)
+        ->denoise(false)
+        ->renderStill($output)
+        ->run()
+        ->throw();
+
+    $background = pixelColor($output, 0, 0) ?? [0, 0, 255];
+    $cube = pixelColor($output, 16, 16) ?? [255, 0, 0];
+
+    expect($background[2])->toBeGreaterThan(200)
+        ->and($background[0])->toBeLessThan(50)
+        ->and($cube[0])->toBeGreaterThan($cube[1] + 50)
+        ->and($cube[0])->toBeGreaterThan($cube[2] + 50);
+});
+
+it('fails with a missing light or material', function (Closure $override, string $error) {
+    $result = $override(Blender::render($this->directory.'/cube.blend'))->renderStill($this->directory.'/missing.png')->run();
+
+    expect($result->failed())->toBeTrue()
+        ->and(implode("\n", $result->errors()))->toContain($error);
+})->with([
+    'light' => [fn ($blender) => $blender->light('Missing', energy: 1), 'Light not found: Missing'],
+    'material' => [fn ($blender) => $blender->materialColor('Missing', [1, 1, 1]), 'Material not found: Missing'],
+    'object' => [fn ($blender) => $blender->assignMaterial('Missing', 'Material'), 'Object not found: Missing'],
+    'environment' => [fn ($blender) => $blender->environment('missing.hdr'), 'Environment image not found'],
 ]);
 
 it('fails to render with a missing camera', function () {
