@@ -6,7 +6,10 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Maize\Blender\Enums\Engine;
 use Maize\Blender\Enums\OutputFormat;
+use Maize\Blender\Enums\VideoCodec;
+use Maize\Blender\Enums\VideoQuality;
 use Maize\Blender\Exceptions\InvalidArgument;
+use Maize\Blender\Exceptions\UnsupportedFormat;
 use Maize\Blender\Facades\Blender;
 use Maize\Blender\PendingBlender;
 
@@ -220,9 +223,69 @@ it('renders a still image to an exact path', function () {
         ->and(generatedStep(Blender::render('a.blend')->renderStill('a.png')->animation()->toArray(), 'render_still'))->toBeNull();
 });
 
+it('renders a video to an exact path', function () {
+    $command = Blender::render('/files/scene.blend')
+        ->scene('Studio')
+        ->samples(4)
+        ->renderVideo('/renders/clip.MP4', start: 1, end: 48, step: 2, fps: 30, codec: VideoCodec::H264, quality: VideoQuality::High)
+        ->toArray();
+
+    expect($command)->not->toContain('--render-frame')
+        ->and($command)->not->toContain('--render-anim')
+        ->and($command[count($command) - 2])->toBe('--python-expr')
+        ->and(generatedStep($command, 'apply_render_settings'))->not->toBeNull()
+        ->and(generatedStep($command, 'render_video'))->toBe([
+            'path' => '/renders/clip.MP4',
+            'codec' => 'H264',
+            'fps' => 30,
+            'quality' => 'HIGH',
+            'start' => 1,
+            'end' => 48,
+            'step' => 2,
+            'scene_name' => 'Studio',
+        ]);
+});
+
+it('keeps the scene settings of a video by default', function () {
+    expect(generatedStep(Blender::render('a.blend')->renderVideo('a.webm', codec: 'av1', quality: 'lossless')->toArray(), 'render_video'))->toBe([
+        'path' => 'a.webm',
+        'codec' => 'AV1',
+        'fps' => null,
+        'quality' => 'LOSSLESS',
+        'start' => null,
+        'end' => null,
+        'step' => null,
+        'scene_name' => null,
+    ])->and(generatedStep(Blender::render('a.blend')->renderVideo('a.mkv')->toArray(), 'render_video'))->toMatchArray([
+        'codec' => null,
+        'quality' => null,
+    ]);
+});
+
+it('replaces the other render actions with a video', function () {
+    expect(generatedStep(Blender::render('a.blend')->renderStill('a.png')->renderVideo('a.mp4')->toArray(), 'render_still'))->toBeNull()
+        ->and(Blender::render('a.blend')->animation(1, 10)->renderVideo('a.mp4')->toArray())->not->toContain('--render-anim')
+        ->and(generatedStep(Blender::render('a.blend')->renderVideo('a.mp4')->frame(2)->toArray(), 'render_video'))->toBeNull()
+        ->and(generatedStep(Blender::render('a.blend')->renderVideo('a.mp4')->animation()->toArray(), 'render_video'))->toBeNull()
+        ->and(generatedStep(Blender::render('a.blend')->renderVideo('a.mp4')->renderStill('a.png')->toArray(), 'render_video'))->toBeNull();
+});
+
+it('validates the video settings', function () {
+    $blender = Blender::render('a.blend');
+
+    expect(fn () => $blender->renderVideo('a.gif'))->toThrow(UnsupportedFormat::class)
+        ->and(fn () => $blender->renderVideo('a'))->toThrow(UnsupportedFormat::class)
+        ->and(fn () => $blender->renderVideo("a\0.mp4"))->toThrow(InvalidArgument::class)
+        ->and(fn () => $blender->renderVideo('a.mp4', start: 10, end: 1))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->renderVideo('a.mp4', step: 0))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $blender->renderVideo('a.mp4', fps: 0))->toThrow(InvalidArgumentException::class)
+        ->and(generatedStep($blender->toArray(), 'render_video'))->toBeNull();
+});
+
 it('adds the python exit code for generated steps', function () {
     expect(Blender::open('a.blend')->samples(1)->toArray())->toContain('--python-exit-code')
-        ->and(Blender::open('a.blend')->renderStill('a.png')->toArray())->toContain('--python-exit-code');
+        ->and(Blender::open('a.blend')->renderStill('a.png')->toArray())->toContain('--python-exit-code')
+        ->and(Blender::open('a.blend')->renderVideo('a.mp4')->toArray())->toContain('--python-exit-code');
 });
 
 it('never lets the opened file be read as a blender option', function (string $file, string $expected) {
