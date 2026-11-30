@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use Maize\Blender\Exceptions\BlenderException;
 use Maize\Blender\Exceptions\BlenderProcessFailed;
 use Maize\Blender\Exceptions\InvalidArgument;
+use Maize\Blender\Exceptions\InvalidConfiguration;
 use Maize\Blender\Exceptions\UnsupportedFormat;
 use Maize\Blender\Facades\Blender;
 
@@ -218,6 +220,60 @@ it('rejects unsupported thumbnail formats', function (string $input, string $out
 it('rejects unknown thumbnail options', function () {
     Blender::thumbnailing('model.glb', 'model.png', options: ['angle' => 10]);
 })->throws(InvalidArgumentException::class, 'Unknown thumbnail options [angle]');
+
+it('renders thumbnails from several points of view in a single process', function () {
+    Process::fake(['*' => Process::result('@@LARAVEL_BLENDER_JSON@@{"outputs":[{"output":"/abs/front.png"},{"output":"/abs/top.jpg"}]}')]);
+
+    expect(Blender::thumbnails('/in/chair.glb', [
+        '/out/front.png' => ['azimuth' => 0, 'elevation' => 10],
+        '/out/top.jpg' => ['elevation' => 90, 'lens' => 35, 'margin' => 0.2],
+    ], 256, ['azimuth' => 20, 'samples' => 8]))->toBe(['/abs/front.png', '/abs/top.jpg']);
+
+    Process::assertRanTimes(fn () => true, 1);
+
+    Process::assertRan(function (PendingProcess $process) {
+        $command = $process->command;
+        $options = json_decode((string) Str::after(collect($command)->first(fn ($argument) => str_starts_with($argument, '--options=')), '--options='), true);
+
+        return in_array(Blender::scriptsPath('thumbnail.py'), $command, true)
+            && $options['azimuth'] == 0 && $options['elevation'] == 10
+            && generatedStep($command, 'render_still') === null
+            && ! array_key_exists('transparent', generatedStep($command, 'apply_render_settings'))
+            && generatedStep($command, 'render_views') == [
+                'views' => [
+                    ['path' => '/out/front.png', 'elevation' => 10, 'azimuth' => 0, 'margin' => 0.08, 'lens' => 50, 'transparent' => true],
+                    ['path' => '/out/top.jpg', 'elevation' => 90, 'azimuth' => 20, 'margin' => 0.2, 'lens' => 35, 'transparent' => false],
+                ],
+                'scene_name' => null,
+            ];
+    });
+});
+
+it('falls back to the requested paths of the views', function () {
+    Process::fake(['*' => Process::result('@@LARAVEL_BLENDER_JSON@@{"scene":"Scene"}')]);
+
+    expect(Blender::thumbnails('/in/scene.blend', ['/out/a.png' => [], '/out/b.webp' => ['transparent' => false]]))->toBe(['/out/a.png', '/out/b.webp']);
+});
+
+it('applies the transparent option to every view', function () {
+    $command = Blender::thumbnailingViews('/in/chair.glb', ['/out/a.png' => [], '/out/b.png' => ['transparent' => true]], options: ['transparent' => false])->toArray();
+
+    expect(array_column(generatedStep($command, 'render_views')['views'], 'transparent'))->toBe([false, true])
+        ->and(generatedStep($command, 'apply_render_settings')['transparent'])->toBeFalse();
+});
+
+it('validates the thumbnail views', function (array $views, string $exception) {
+    expect(fn () => Blender::thumbnailingViews('/in/chair.glb', $views))->toThrow($exception);
+})->with([
+    'no views' => [[], InvalidArgumentException::class],
+    'list of views' => [[['azimuth' => 0]], InvalidArgumentException::class],
+    'not an array' => [['/out/a.png' => 10], InvalidArgumentException::class],
+    'unknown option' => [['/out/a.png' => ['angle' => 10]], InvalidArgumentException::class],
+    'unsupported format' => [['/out/a.gif' => []], UnsupportedFormat::class],
+    'invalid number' => [['/out/a.png' => ['azimuth' => 'left']], InvalidConfiguration::class],
+    'invalid lens' => [['/out/a.png' => ['lens' => 0]], InvalidArgumentException::class],
+    'nul byte' => [["/out/a\0.png" => []], InvalidArgument::class],
+]);
 
 it('installs the package', function () {
     Process::fake(['*' => Process::result('Blender 4.2.3')]);

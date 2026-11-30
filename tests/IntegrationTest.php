@@ -372,6 +372,33 @@ it('renders thumbnails', function (string $format) {
         ->and(transparentPixel($thumbnail, 32, 32))->not->toBeTrue();
 })->with(['glb', 'obj', 'stl', 'blend']);
 
+it('renders thumbnails from several points of view', function () {
+    $progress = [];
+
+    $views = [
+        $this->directory.'/views/front.png' => ['azimuth' => 0, 'elevation' => 0],
+        $this->directory.'/views/top.jpg' => ['elevation' => 90, 'margin' => 0.3],
+        $this->directory.'/views/#side.webp' => ['azimuth' => 90],
+    ];
+
+    $pending = Blender::thumbnailingViews($this->directory.'/cube.blend', $views, 40, ['samples' => 2])
+        ->onProgress(function (RenderProgress $update) use (&$progress) {
+            $progress[] = $update;
+        });
+    $result = $pending->run()->throw();
+
+    expect(slashes(array_column($result->json('outputs'), 'output')))->toBe(slashes(array_keys($views)))
+        ->and(slashes($result->savedFiles()))->toBe(slashes(array_keys($views)))
+        ->and(end($progress)->percent)->toBe(100.0);
+
+    [$front, $top, $side] = array_keys($views);
+
+    expect(getimagesize($front))->toMatchArray([0 => 40, 1 => 40, 'mime' => 'image/png'])
+        ->and(pngColorType($front))->toBe(6)
+        ->and(getimagesize($top))->toMatchArray([0 => 40, 1 => 40, 'mime' => 'image/jpeg'])
+        ->and(getimagesize($side))->toMatchArray([0 => 40, 1 => 40, 'mime' => 'image/webp']);
+});
+
 it('renders thumbnails in other formats', function (string $extension, string $mime) {
     $thumbnail = Blender::thumbnail($this->directory.'/cube.blend', $this->directory."/thumbs/cube.{$extension}", 48, [
         'samples' => 2,

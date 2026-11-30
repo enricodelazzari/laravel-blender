@@ -369,6 +369,27 @@ EEVEE is mapped to the name used by the Blender version),
 Thumbnails are rendered by Cycles on the CPU, which works on servers without GPU or display; denoising is
 enabled only when the Blender build supports it. EEVEE and Workbench need a GPU (or a virtual display).
 
+To render the same file from several points of view, use `thumbnails()`: the file is loaded and prepared once,
+in a single Blender process, and every view is saved to its own path (and format):
+
+```php
+// Returns the paths of the images, in the order of the views
+Blender::thumbnails('/models/chair.glb', [
+    '/thumbs/chair-front.png' => ['azimuth' => 0, 'elevation' => 10],
+    '/thumbs/chair-side.png' => ['azimuth' => 90, 'elevation' => 10],
+    '/thumbs/chair-top.jpg' => ['elevation' => 90, 'margin' => 0.15],
+    '/thumbs/chair.webp' => [],                     // the options below, or their defaults
+], size: 512, options: ['samples' => 32, 'azimuth' => 35]);
+
+// Get the pending process instead of running it
+Blender::thumbnailingViews('/models/city.usdz', $views, 1024)->timeout(900)->run()->throw();
+```
+
+Each view accepts `elevation`, `azimuth`, `margin`, `lens` and `transparent` (JPEG views are not transparent by
+default): missing values come from the options. The camera is framed again for each view and the lights added by
+the thumbnails follow it, so every side of the model is lit. The progress (`onProgress()`) counts the rendered views.
+`PendingBlender::renderViews()` does the same on any scene with a camera.
+
 ### Inspecting files
 
 ```php
