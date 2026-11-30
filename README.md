@@ -312,6 +312,28 @@ Formats are guessed from the file extensions:
 | Collada  | `.dae` (removed in Blender 5) | ✓      | ✓      |
 | X3D/VRML | `.x3d`, `.wrl` (requires the X3D extension) | ✓ | ✓ (`.x3d`) |
 
+To convert several files, use `convertMany()`: Blender starts only once, which saves its startup time (often
+longer than the conversion of a small file). Every file is loaded into a fresh scene (or opened, for `.blend`
+files) and exported with the same options:
+
+```php
+// Returns the paths of the converted files, keyed by input path
+Blender::convertMany([
+    '/models/chair.fbx' => '/models/chair.glb',
+    '/models/table.obj' => '/models/table.glb',
+    '/models/lamp.blend' => '/models/lamp.usdz',
+], exportOptions: ['export_apply' => true]);
+
+// Get the pending process instead of running it
+$result = Blender::conversions($files)->timeout(3600)->run();
+
+$result->json('conversions'); // [['input' => ..., 'output' => ..., 'objects' => 3, ...], ...]
+```
+
+When a conversion fails (e.g. a missing or broken file) the next ones still run, then the process fails:
+`convertMany()` throws a `BlenderProcessFailed` exception, and each failed entry of `json('conversions')` has an
+`error`. Very long lists are better split into chunks, to keep the command line short and the timeout reasonable.
+
 ### Thumbnails
 
 Render a preview image of any file that can be imported (or of a `.blend` file): a camera framing all the
@@ -437,6 +459,9 @@ Blender::disk('s3')->thumbnail('models/chair.glb', 'thumbs/chair.png', size: 512
 Blender::fromDisk('uploads')
     ->toDisk('public')
     ->convert('chairs/chair.blend', 'web/chair.gltf'); // also uploads web/chair.bin and the textures
+
+// Several files in a single Blender process
+Blender::disk('s3')->convertMany(['models/chair.fbx' => 'web/chair.glb', 'models/table.obj' => 'web/table.glb']);
 
 Blender::disk('s3')->inspect('models/chair.glb');
 
@@ -731,7 +756,7 @@ it again: replacing or upgrading the executable invalidates it, failures are nev
 ## Testing
 
 Call `Blender::fake()` to stop real Blender processes: every invocation is recorded and answered with a fake result
-(a successful run by default; `convert()`, `inspect()`, `renderStill()` and `renderVideo()` return sensible payloads).
+(a successful run by default; `convert()`, `convertMany()`, `inspect()`, `renderStill()` and `renderVideo()` return sensible payloads).
 
 ```php
 use Maize\Blender\Facades\Blender;

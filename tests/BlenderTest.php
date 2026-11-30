@@ -6,6 +6,7 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Maize\Blender\Exceptions\BlenderException;
+use Maize\Blender\Exceptions\BlenderProcessFailed;
 use Maize\Blender\Exceptions\InvalidArgument;
 use Maize\Blender\Exceptions\InvalidConfiguration;
 use Maize\Blender\Exceptions\UnsupportedFormat;
@@ -44,6 +45,57 @@ it('converts other formats on an empty scene', function () {
             ];
     });
 });
+
+it('converts several files in a single process', function () {
+    Process::fake(['*' => Process::result('@@LARAVEL_BLENDER_JSON@@{"conversions":[{"output":"/abs/chair.glb"},{"output":"/abs/table.stl"}]}')]);
+
+    expect(Blender::convertMany(['/in/chair.fbx' => '/out/chair.glb', '/in/table.blend' => '/out/table.stl'], ['export_apply' => true], ['global_scale' => 2]))
+        ->toBe(['/in/chair.fbx' => '/abs/chair.glb', '/in/table.blend' => '/abs/table.stl']);
+
+    Process::assertRanTimes(fn () => true, 1);
+
+    Process::assertRan(function (PendingProcess $process) {
+        $command = $process->command;
+
+        return in_array('--factory-startup', $command, true)
+            && in_array(Blender::scriptsPath('convert.py'), $command, true)
+            && ! in_array('/in/table.blend', $command, true)
+            && array_slice($command, array_search('--', $command, true)) === [
+                '--',
+                '--batch=[{"input":"/in/chair.fbx","output":"/out/chair.glb"},{"input":"/in/table.blend","output":"/out/table.stl"}]',
+                '--export-options={"export_apply":true}',
+                '--import-options={"global_scale":2}',
+            ];
+    });
+});
+
+it('falls back to the requested output paths of the conversions', function () {
+    Process::fake(['*' => Process::result('@@LARAVEL_BLENDER_JSON@@{"conversions":[]}')]);
+
+    expect(Blender::convertMany(['-chair.fbx' => '-chair.glb']))->toBe(['-chair.fbx' => '-chair.glb']);
+});
+
+it('validates the conversions', function (array $files, string $exception) {
+    expect(fn () => Blender::conversions($files))->toThrow($exception);
+})->with([
+    'no files' => [[], InvalidArgumentException::class],
+    'list of files' => [['/in/chair.fbx'], InvalidArgumentException::class],
+    'output not a string' => [['/in/chair.fbx' => ['/out/chair.glb']], InvalidArgumentException::class],
+    'unsupported input' => [['/in/chair.psd' => '/out/chair.glb'], UnsupportedFormat::class],
+    'unsupported output' => [['/in/chair.fbx' => '/out/chair.wrl'], UnsupportedFormat::class],
+    'nul byte' => [["/in/chair\0.fbx" => '/out/chair.glb'], InvalidArgument::class],
+    'same output' => [['/in/a.fbx' => '/out/model.glb', '/in/b.obj' => '/out/model.glb'], InvalidArgumentException::class],
+]);
+
+it('fails the conversion of several files when one fails', function () {
+    Process::fake(['*' => Process::result(
+        "Error: Unable to convert /in/b.obj: File not found: /in/b.obj\n@@LARAVEL_BLENDER_JSON@@{\"conversions\":[]}",
+        'RuntimeError: 1 of 2 conversions failed',
+        1,
+    )]);
+
+    Blender::convertMany(['/in/a.fbx' => '/out/a.glb', '/in/b.obj' => '/out/b.glb']);
+})->throws(BlenderProcessFailed::class);
 
 it('passes paths starting with a dash unambiguously', function () {
     expect(Blender::conversion('-model.fbx', '-model.glb')->toArray())

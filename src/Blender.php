@@ -183,6 +183,84 @@ class Blender
     }
 
     /**
+     * Build the conversion of several 3D files in a single Blender process (Blender starts
+     * once): every file is loaded into a fresh scene, or opened for .blend files, and exported.
+     * When a conversion fails the next ones still run, then the process fails.
+     *
+     * @param  array<array-key, mixed>  $files  Input paths and their output paths (`[input => output]`).
+     * @param  array<string, mixed>  $exportOptions  Keyword arguments for every Blender export operator.
+     * @param  array<string, mixed>  $importOptions  Keyword arguments for every Blender import operator.
+     */
+    public function conversions(array $files, array $exportOptions = [], array $importOptions = []): PendingBlender
+    {
+        if ($files === []) {
+            throw new InvalidArgumentException('At least one conversion is required.');
+        }
+
+        $batch = [];
+
+        foreach ($files as $input => $output) {
+            if (! is_string($input) || ! is_string($output)) {
+                throw new InvalidArgumentException('Conversions must be given as [input path => output path].');
+            }
+
+            InvalidArgument::assertNoNullBytes($input, 'input path');
+            InvalidArgument::assertNoNullBytes($output, 'output path');
+
+            $this->supportedExtension($input, self::IMPORT_FORMATS);
+            $this->supportedExtension($output, self::EXPORT_FORMATS);
+
+            $batch[] = ['input' => $input, 'output' => $output];
+        }
+
+        $outputs = array_column($batch, 'output');
+
+        if (count(array_unique($outputs)) !== count($outputs)) {
+            throw new InvalidArgumentException('Every conversion must have a different output path.');
+        }
+
+        $arguments = ['--batch' => $this->encode($batch)];
+
+        if ($exportOptions !== []) {
+            $arguments['--export-options'] = $this->encode($exportOptions);
+        }
+
+        if ($importOptions !== []) {
+            $arguments['--import-options'] = $this->encode($importOptions);
+        }
+
+        return $this->script($this->scriptsPath('convert.py'))
+            ->withArguments($arguments, inline: true)
+            ->factoryStartup();
+    }
+
+    /**
+     * Convert several 3D files in a single Blender process and return the paths of the converted files,
+     * keyed by input path. A {@see Exceptions\BlenderProcessFailed} exception is thrown when any conversion fails.
+     *
+     * @param  array<array-key, mixed>  $files  Input paths and their output paths (`[input => output]`).
+     * @param  array<string, mixed>  $exportOptions
+     * @param  array<string, mixed>  $importOptions
+     * @return array<string, string>
+     */
+    public function convertMany(array $files, array $exportOptions = [], array $importOptions = []): array
+    {
+        $result = $this->conversions($files, $exportOptions, $importOptions)->run()->throw();
+        $reported = $result->json('conversions', []);
+        $converted = [];
+        $index = 0;
+
+        foreach ($files as $input => $output) {
+            $conversion = is_array($reported) ? ($reported[$index++] ?? null) : null;
+            $path = is_array($conversion) ? ($conversion['output'] ?? null) : null;
+
+            $converted[(string) $input] = is_string($path) && $path !== '' ? $path : (is_string($output) ? $output : '');
+        }
+
+        return $converted;
+    }
+
+    /**
      * Build the render of a thumbnail of a 3D file (any importable format or a .blend):
      * a camera framing all the visible objects is added, along with some lights
      * when the scene has none. The image format is guessed from the output extension.
@@ -483,7 +561,7 @@ class Blender
     }
 
     /**
-     * @param  array<string, mixed>  $data
+     * @param  array<array-key, mixed>  $data
      */
     protected function encode(array $data): string
     {

@@ -161,6 +161,21 @@ it('fakes thumbnails and still renders', function () {
     expect(fn () => $fake->assertThumbnailed('/in/other.glb'))->toThrow(ExpectationFailedException::class);
 });
 
+it('fakes the conversion of several files', function () {
+    $fake = Blender::fake();
+
+    expect(Blender::convertMany(['/in/chair.fbx' => '/out/chair.glb', '/in/table.obj' => '/out/table.stl']))
+        ->toBe(['/in/chair.fbx' => '/out/chair.glb', '/in/table.obj' => '/out/table.stl'])
+        ->and($fake->recorded()[0]->conversions())->toBe(['/in/chair.fbx' => '/out/chair.glb', '/in/table.obj' => '/out/table.stl'])
+        ->and($fake->recorded()[0]->isConversion())->toBeTrue();
+
+    $fake->assertRanTimes('convert.py', 1);
+    $fake->assertConverted('/in/chair.fbx', '/out/chair.glb');
+    $fake->assertConverted('/in/table.obj', '/out/table.stl');
+
+    expect(fn () => $fake->assertConverted('/in/chair.fbx', '/out/table.stl'))->toThrow(ExpectationFailedException::class);
+});
+
 it('fakes video renders', function () {
     $fake = Blender::fake();
 

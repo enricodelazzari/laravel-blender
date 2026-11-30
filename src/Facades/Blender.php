@@ -18,6 +18,8 @@ use Maize\Blender\Testing\BlenderFake;
  * @method static \Maize\Blender\PendingBlender render(string $file)
  * @method static \Maize\Blender\PendingBlender conversion(string $input, string $output, array<string, mixed> $exportOptions = [], array<string, mixed> $importOptions = [])
  * @method static string convert(string $input, string $output, array<string, mixed> $exportOptions = [], array<string, mixed> $importOptions = [])
+ * @method static \Maize\Blender\PendingBlender conversions(array<array-key, mixed> $files, array<string, mixed> $exportOptions = [], array<string, mixed> $importOptions = [])
+ * @method static array<string, string> convertMany(array<array-key, mixed> $files, array<string, mixed> $exportOptions = [], array<string, mixed> $importOptions = [])
  * @method static \Maize\Blender\PendingBlender thumbnailing(string $input, string $output, int $size = 512, array<string, mixed> $options = [])
  * @method static string thumbnail(string $input, string $output, int $size = 512, array<string, mixed> $options = [])
  * @method static \Maize\Blender\PendingBlender thumbnailingViews(string $input, array<string, array<string, mixed>> $views, int $size = 512, array<string, mixed> $options = [])

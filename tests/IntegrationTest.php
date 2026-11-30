@@ -48,6 +48,41 @@ it('converts between formats', function (string $format) {
     expect(collect($info['objects'])->where('type', 'MESH'))->not->toBeEmpty();
 })->with(['obj', 'stl', 'ply', 'glb', 'fbx']);
 
+it('converts several files in a single process', function () {
+    $obj = Blender::convert($this->directory.'/cube.blend', $this->directory.'/cube.obj');
+    copy($this->directory.'/cube.blend', $this->directory.'/-cube.blend');
+
+    $converted = Blender::convertMany([
+        $this->directory.'/cube.blend' => $this->directory.'/batch/cube.glb',
+        $obj => $this->directory.'/batch/cube.stl',
+        $this->directory.'/-cube.blend' => $this->directory.'/batch/-cube.fbx',
+    ]);
+
+    expect(slashes(array_values($converted)))->toBe(slashes([
+        $this->directory.'/batch/cube.glb',
+        $this->directory.'/batch/cube.stl',
+        $this->directory.'/batch/-cube.fbx',
+    ]));
+
+    foreach ($converted as $output) {
+        expect($output)->toBeFile()
+            ->and(collect(Blender::inspect($output)['objects'])->where('type', 'MESH'))->not->toBeEmpty();
+    }
+});
+
+it('reports the failed conversions and converts the others', function () {
+    $result = Blender::conversions([
+        $this->directory.'/missing.obj' => $this->directory.'/batch/missing.glb',
+        $this->directory.'/cube.blend' => $this->directory.'/batch/cube.ply',
+    ])->run();
+
+    expect($result->failed())->toBeTrue()
+        ->and(implode("\n", $result->errors()))->toContain('1 of 2 conversions failed')
+        ->and($result->json('conversions.0.error'))->toContain('File not found')
+        ->and($result->json('conversions.1'))->not->toHaveKey('error')
+        ->and($this->directory.'/batch/cube.ply')->toBeFile();
+});
+
 it('returns data from python scripts', function () {
     $result = Blender::python(
         'import bpy, sys, json; args = sys.argv[sys.argv.index("--") + 1:]; print("@@LARAVEL_BLENDER_JSON@@" + json.dumps({"objects": len(bpy.data.objects), "args": args}))',
