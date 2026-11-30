@@ -160,3 +160,30 @@ it('fakes thumbnails and still renders', function () {
 
     expect(fn () => $fake->assertThumbnailed('/in/other.glb'))->toThrow(ExpectationFailedException::class);
 });
+
+it('fakes video renders', function () {
+    $fake = Blender::fake();
+
+    $result = Blender::render('/in/scene.blend')->renderVideo('/out/clip.mp4', start: 1, end: 24)->run();
+
+    expect($result->savedFiles())->toBe(['/out/clip.mp4'])
+        ->and($result->json('output'))->toBe('/out/clip.mp4')
+        ->and($fake->recorded()[0]->rendersVideo())->toBeTrue()
+        ->and($fake->recorded()[0]->videoPath())->toBe('/out/clip.mp4');
+
+    $fake->assertRendered('/in/scene.blend');
+    $fake->assertRenderedVideo();
+    $fake->assertRenderedVideo('/in/scene.blend', '/out/clip.mp4');
+
+    expect(fn () => $fake->assertRenderedVideo('/in/other.blend'))->toThrow(ExpectationFailedException::class)
+        ->and(fn () => $fake->assertRenderedVideo(output: '/out/other.mp4'))->toThrow(ExpectationFailedException::class);
+});
+
+it('does not report still renders as videos', function () {
+    $fake = Blender::fake();
+
+    Blender::render('/in/scene.blend')->renderStill('/out/still.png')->run();
+
+    expect($fake->recorded()[0]->rendersVideo())->toBeFalse()
+        ->and(fn () => $fake->assertRenderedVideo())->toThrow(ExpectationFailedException::class);
+});

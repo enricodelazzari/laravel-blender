@@ -244,6 +244,41 @@ it('renders a still image with the requested camera', function () {
         ->and(getimagesize($output))->toMatchArray([0 => 32, 1 => 24, 'mime' => 'image/jpeg']);
 });
 
+it('renders a video to an exact path', function (string $extension, string $codec, string $signature, int $offset) {
+    $output = $this->directory."/videos/#cube.{$extension}";
+    $progress = [];
+
+    $result = Blender::render($this->directory.'/cube.blend')
+        ->engine('CYCLES')
+        ->resolution(32, 24)
+        ->samples(1)
+        ->denoise(false)
+        ->renderVideo($output, start: 1, end: 3, fps: 12)
+        ->onProgress(function (RenderProgress $update) use (&$progress) {
+            $progress[] = $update;
+        })
+        ->run()
+        ->throw();
+
+    expect(slashes($result->json('output')))->toBe(slashes($output))
+        ->and(slashes($result->savedFiles()))->toBe(slashes([$output]))
+        ->and($result->json())->toMatchArray([
+            'frame_start' => 1,
+            'frame_end' => 3,
+            'frames' => 3,
+            'fps' => 12,
+            'codec' => $codec,
+            'width' => 32,
+            'height' => 24,
+        ])
+        ->and(file_get_contents($output, length: $offset + strlen($signature)))->toEndWith($signature)
+        ->and(end($progress)->percent)->toBe(100.0, $result->output().$result->errorOutput())
+        ->and(end($progress)->framesCompleted)->toBe(3);
+})->with([
+    'mp4' => ['mp4', 'H264', 'ftyp', 4],
+    'webm' => ['webm', 'WEBM', "\x1A\x45\xDF\xA3", 0],
+]);
+
 it('renders with scene overrides', function () {
     $output = $this->directory.'/overrides/cube.png';
 

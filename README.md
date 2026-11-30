@@ -239,6 +239,47 @@ added light is the angle in degrees of sun lights, the size of area lights and t
 Added lights point to the `target` (the origin by default). `background()` and `environment()` replace the color of
 the world background, creating a world when the scene has none.
 
+### Videos
+
+`renderVideo()` renders the animation into a single video file, saved to exactly the given path (Blender does
+not add the frame range to the name). The container is guessed from the extension and the codec defaults to
+the usual one of the container:
+
+| Extension | Container | Default codec |
+|-----------|-----------|---------------|
+| `.mp4`    | MPEG-4    | H.264         |
+| `.mkv`    | Matroska  | H.264         |
+| `.mov`    | QuickTime | H.264         |
+| `.webm`   | WebM      | VP9           |
+| `.ogv`    | Ogg       | Theora        |
+| `.avi`    | AVI       | MPEG-4        |
+
+```php
+use Maize\Blender\Enums\VideoCodec;
+use Maize\Blender\Enums\VideoQuality;
+
+$result = Blender::render($blendFile)
+    ->resolution(1280, 720)
+    ->renderVideo(
+        storage_path('renders/turntable.mp4'),
+        start: 1,                       // frame range and step, the ones of the scene by default
+        end: 120,
+        fps: 30,                        // the frame rate of the scene by default
+        codec: VideoCodec::H264,        // or Av1, Vp9, Ffv1, Png, Qtrle, ... (or any identifier as a string)
+        quality: VideoQuality::High,    // constant rate factor of H.264, AV1 and VP9
+    )
+    ->run()
+    ->throw();
+
+$result->json('output');    // "/.../renders/turntable.mp4"
+$result->json('frames');    // 120
+$result->savedFiles();      // ['/.../renders/turntable.mp4']
+```
+
+The progress (`onProgress()`) counts the frames added to the video. The Blender build must include FFmpeg, as
+the official builds do. H.264 needs an even width and height. To keep the alpha channel of a transparent render
+use a lossless codec: `Ffv1` (`.mkv`, `.avi`), `Png` or `Qtrle` (`.mov`).
+
 ### Converting 3D files
 
 ```php
@@ -669,7 +710,7 @@ it again: replacing or upgrading the executable invalidates it, failures are nev
 ## Testing
 
 Call `Blender::fake()` to stop real Blender processes: every invocation is recorded and answered with a fake result
-(a successful run by default; `convert()` and `inspect()` return sensible payloads).
+(a successful run by default; `convert()`, `inspect()`, `renderStill()` and `renderVideo()` return sensible payloads).
 
 ```php
 use Maize\Blender\Facades\Blender;
@@ -685,6 +726,7 @@ Blender::fake([
 // ... run your code
 
 Blender::assertRendered('/scenes/shot.blend', fn (RecordedInvocation $render) => $render->frames() === ['1']);
+Blender::assertRenderedVideo('/scenes/shot.blend', '/renders/shot.mp4');
 Blender::assertConverted('/in/model.fbx', '/out/model.glb');
 Blender::assertInspected('/scenes/shot.blend');
 Blender::assertThumbnailed('/models/chair.glb', '/thumbs/chair.png');

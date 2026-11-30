@@ -37,6 +37,13 @@ class Blender
     public const array THUMBNAIL_FORMATS = ['png', 'jpg', 'jpeg', 'webp'];
 
     /**
+     * Extensions of the video files rendered by `renderVideo()`.
+     *
+     * @var array<int, string>
+     */
+    public const array VIDEO_FORMATS = ['mp4', 'mkv', 'mov', 'webm', 'ogv', 'avi'];
+
+    /**
      * Options accepted by `thumbnail()` and their defaults
      * (null means "decided by the output format or the Blender build").
      *
